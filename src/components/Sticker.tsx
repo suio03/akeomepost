@@ -9,8 +9,8 @@ export function Sticker({ s, className, decorative }: { s: string; className?: s
       className={className}
       src={`/stickers/${art.file}.webp`}
       alt={decorative ? '' : art.name}
-      width={256}
-      height={256}
+      width={320}
+      height={320}
       decoding="async"
       draggable={false}
     />

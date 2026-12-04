@@ -20,14 +20,14 @@ function My() {
   }, [])
   return (
     <>
-      <PageHero title="マイポスト" sub="このブラウザに保存されています。別の端末では、持ち主用リンクから開いてください。" sticker="💌" />
+      <PageHero title="マイポスト" sub="このブラウザに保存されています。別の端末では、持ち主用リンクから開いてください。" sticker="otoshidama" />
       <div className="narrow prose">
         <h2>つくったポスト</h2>
         {mine.length ? (
           <div className="cal-list">
             {mine.map(([id, c]) => (
               <Link key={id} to="/p/$id" params={{ id }} search={{}} className="cal-item">
-                <Sticker s="🎍" className="cal-item-stk" decorative />
+                <Sticker s="kadomatsu" className="cal-item-stk" decorative />
                 <b>{c.name || 'あけおめポスト'}</b>
                 <span className="btn btn-red btn-small">開く</span>
               </Link>
@@ -41,7 +41,7 @@ function My() {
           <div className="cal-list">
             {sent.map(([id, c]) => (
               <Link key={id} to="/p/$id" params={{ id }} search={{}} className="cal-item">
-                <Sticker s="💌" className="cal-item-stk" decorative />
+                <Sticker s="otoshidama" className="cal-item-stk" decorative />
                 <b>{c.name}</b>
                 <span className="muted">投函ずみ</span>
               </Link>

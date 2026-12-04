@@ -1,28 +1,41 @@
 // Shared by the browser and the Worker: themes, stickers, limits, unlock time.
 
 export const THEMES = [
-  { id: 'pine', label: '松', hint: '深緑と金' },
-  { id: 'candy', label: '紅白', hint: '赤と白のおめでたい柄' },
-  { id: 'frost', label: '雪明かり', hint: '藍と銀' },
+  { id: 'frost', label: '初日の出', hint: '藍の空と朱の日の出' },
+  { id: 'candy', label: '紅白', hint: '朱塗りのお重と金' },
+  { id: 'pine', label: '松', hint: '黒漆と松の緑' },
   { id: 'cocoa', label: '檜', hint: 'あたたかい木目' },
 ] as const
 export type ThemeId = (typeof THEMES)[number]['id']
 export const isTheme = (t: unknown): t is ThemeId => THEMES.some((x) => x.id === t)
 
+/** The stamps a friend can put on a letter, in picker order. The id is the stored value and the file name. */
 export const STICKERS = [
-  '🎍', '🐑', '🌄', '🗻', '⛩️', '🌅', '🪁', '🍶', '🍡', '🍘', '🍵', '🍊',
-  '🦅', '🍆', '🎴', '🌸', '🎉', '🙏', '🐶', '🐱', '💌', '❤️', '🎁', '🌟',
+  'hitsuji', 'kagamimochi', 'kadomatsu', 'hatsuhinode', 'fuji', 'torii', 'tsuru', 'kame',
+  'ume', 'matsu', 'takarabune', 'daruma', 'manekineko', 'shishimai', 'hagoita', 'tako',
+  'koma', 'sensu', 'omikuji', 'ema', 'hamaya', 'osechi', 'otoso', 'otoshidama',
 ] as const
-/** 3D artwork for each sticker: /stickers/<file>.webp (Microsoft Fluent Emoji 3D, MIT). The emoji stays the stored value. */
+const NAMES: Record<(typeof STICKERS)[number], string> = {
+  hitsuji: '干支のひつじ', kagamimochi: '鏡餅', kadomatsu: '門松', hatsuhinode: '初日の出', fuji: '富士山', torii: '初詣',
+  tsuru: '鶴', kame: '亀', ume: '梅', matsu: '松', takarabune: '宝船', daruma: 'だるま', manekineko: '招き猫',
+  shishimai: '獅子舞', hagoita: '羽子板', tako: '凧', koma: 'こま', sensu: '扇', omikuji: 'おみくじ', ema: '絵馬',
+  hamaya: '破魔矢', osechi: 'おせち', otoso: 'お屠蘇', otoshidama: 'お年玉',
+}
+/**
+ * 3D artwork for each sticker: /stickers/<file>.webp.
+ * Letters written before the 2026-12 redesign stored an emoji; those keep rendering, mapped to the closest new art where there is one
+ * (the remaining emoji art is Microsoft Fluent Emoji 3D, MIT).
+ */
 export const STICKER_ART: Record<string, { file: string; name: string }> = {
+  ...Object.fromEntries(STICKERS.map((id) => [id, { file: id, name: NAMES[id] }])),
   '🎍': { file: 'kadomatsu', name: '門松' },
-  '🐑': { file: 'sheep', name: 'ひつじ' },
-  '🌄': { file: 'mountainsun', name: '初日の出' },
+  '🐑': { file: 'hitsuji', name: 'ひつじ' },
+  '🌄': { file: 'hatsuhinode', name: '初日の出' },
+  '🌅': { file: 'hatsuhinode', name: '初日の出' },
   '🗻': { file: 'fuji', name: '富士山' },
-  '⛩️': { file: 'shrine', name: '初詣' },
-  '🌅': { file: 'sunrise', name: '海の日の出' },
-  '🪁': { file: 'kite', name: '凧' },
-  '🍶': { file: 'sake', name: 'お屠蘇' },
+  '⛩️': { file: 'torii', name: '初詣' },
+  '🪁': { file: 'tako', name: '凧' },
+  '🍶': { file: 'otoso', name: 'お屠蘇' },
   '🍡': { file: 'dango', name: 'だんご' },
   '🍘': { file: 'senbei', name: 'おせんべい' },
   '🍵': { file: 'tea', name: 'お茶' },

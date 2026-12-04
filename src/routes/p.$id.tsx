@@ -1,13 +1,14 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Snow, seo } from '../components/Chrome'
+import { Twinkle, seo } from '../components/Chrome'
+import { Hagaki } from '../components/Hagaki'
 import { Sticker } from '../components/Sticker'
 import { CreateForm } from '../components/CreateForm'
 import {
   api, errorText, forgetOwned, forgetWritten, lastFrom, ownerKey, ownerUrl, postUrl,
   rememberOwned, rememberWritten, saveFrom, track, writerKey,
 } from '../lib/client'
-import { LIMITS, STICKERS, STICKER_ART, etoOf } from '../lib/shared'
+import { LIMITS, STICKERS, STICKER_ART, etoOf, isSticker } from '../lib/shared'
 
 type Letter = { id: number; from: string; sticker: string; mine: boolean; opened: boolean; body: string | null }
 type MyLetter = { id: number; from: string; sticker: string; body: string; opened: boolean }
@@ -123,7 +124,7 @@ function PostPage() {
       setModal({ kind: 'open', letter: { id: l.id, from: l.from, sticker: l.sticker, body: l.body } })
       return
     }
-    // The envelope swings open while the letter is fetched; the letter shows once both are done.
+    // The card swings open while the letter is fetched; the letter shows once both are done.
     setOpening(l.id)
     try {
       const [r] = await Promise.all([
@@ -158,7 +159,7 @@ function PostPage() {
 
   return (
     <div className="cal-page" data-theme={post.theme}>
-      <Snow count={18} />
+      <Twinkle count={30} />
       <div className="wrap">
         <div className="cal-head">
           <div className="kicker">
@@ -352,7 +353,7 @@ function Countdown({ target, skew }: { target: number; skew: number }) {
   )
 }
 
-/** The lacquered (or red-and-white, or snowy) box the envelopes sit in; tilts a little toward a mouse pointer. */
+/** The lacquered (or wooden) box the cards sit in; tilts a little toward a mouse pointer. */
 function Cabinet({ plaque, hint, children }: { plaque: string; hint: string; children: React.ReactNode }) {
   const cab = useRef<HTMLDivElement>(null)
   const tilt = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -382,12 +383,12 @@ const PLUS = (
   </svg>
 )
 
-/** One letter: a sealed envelope with the sender's sticker as its stamp. Opening swings the envelope away like a door. */
+/** One letter: a 年賀はがき with the sender's sticker as its stamp. Opening swings the card away like a door. */
 function Envelope({
   l, paint, isOwner, ready, opening, onClick,
 }: { l: Letter; paint: string; isOwner: boolean; ready: boolean; opening: boolean; onClick: () => void }) {
   const open = isOwner && ((l.opened && !!l.body) || opening)
-  const cls = ['door', 'env', paint, 'filled']
+  const cls = ['door', paint, 'filled']
   if (open) cls.push('open')
   else if (ready) cls.push('ready')
   if (l.mine) cls.push('mine')
@@ -400,11 +401,7 @@ function Envelope({
       </span>
       <span className="door-leaf">
         <span className="leaf-face leaf-front">
-          <span className="door-bevel" />
-          <span className="env-flap" />
-          <span className="env-seal">〆</span>
-          <Sticker s={l.sticker} className="env-stamp" decorative />
-          <span className="env-from">{l.from}</span>
+          <Hagaki from={l.from} sticker={l.sticker} />
         </span>
         <span className="leaf-face leaf-back" />
       </span>
@@ -508,7 +505,7 @@ function ReminderCard({ post }: { post: Post }) {
     : `/p/${post.id}/reminder.ics`
   return (
     <div className="remind-card">
-      <Sticker s="🌄" className="remind-stk" decorative />
+      <Sticker s="hatsuhinode" className="remind-stk" decorative />
       <div className="remind-copy">
         <h2>{added ? 'リマインダーを追加しました' : '元旦0時にお知らせ'}</h2>
         <p>
@@ -627,7 +624,7 @@ function ModalFrame({ children, onClose, sticker }: { children: React.ReactNode;
 function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void; onDone: (updated: boolean) => void }) {
   const mine = post.myLetter
   const [from, setFrom] = useState(mine?.from ?? lastFrom())
-  const [sticker, setSticker] = useState<string>(mine?.sticker ?? STICKERS[0])
+  const [sticker, setSticker] = useState<string>(mine && isSticker(mine.sticker) ? mine.sticker : STICKERS[0])
   const [body, setBody] = useState(mine?.body ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -676,7 +673,7 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
           <div className="counter">{body.length}/{LIMITS.body}</div>
         </label>
         <label className="field">
-          差出人 <span className="hint">（封筒の表に出ます）</span>
+          差出人 <span className="hint">（はがきの表に出ます）</span>
           <input className="input" value={from} maxLength={LIMITS.from} onChange={(e) => setFrom(e.target.value)} placeholder="あなたの名前・ニックネーム" required />
         </label>
         <button className="btn btn-red" style={{ width: '100%' }} disabled={busy}>

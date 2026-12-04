@@ -5,7 +5,7 @@ export const Route = createFileRoute('/privacy')({
   head: () => seo({ title: 'プライバシーポリシー｜あけおめポスト', description: 'あけおめポストが保存する情報、見られる人、削除の時期。', path: '/privacy' }),
   component: () => (
     <>
-      <PageHero title="プライバシーポリシー" sub="最終更新：2026年12月4日" sticker="🍵" />
+      <PageHero title="プライバシーポリシー" sub="最終更新：2026年12月4日" sticker="omikuji" />
       <div className="narrow prose">
         <p>あけおめポストにはアカウントがありません。ポストが動くのに必要な情報だけを保存し、シーズンが終わるとすべて削除します。</p>
         <h2>保存する情報</h2>

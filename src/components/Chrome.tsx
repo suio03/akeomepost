@@ -2,33 +2,34 @@ import { Link } from '@tanstack/react-router'
 import { useMemo } from 'react'
 import { Sticker } from './Sticker'
 
-/** The mark: a round-topped red post with a letter half dropped into its slot. */
+/** The mark: a 年賀はがき with the rising sun over a wave, tilted like it is being dropped in. */
 export function Logo() {
   return (
     <svg className="brand-mark" viewBox="0 0 120 120" aria-hidden="true">
       <defs>
-        <linearGradient id="lg-front" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#ef5247" />
-          <stop offset="1" stopColor="#b3261f" />
-        </linearGradient>
-        <linearGradient id="lg-gold" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#ffe08a" />
-          <stop offset="1" stopColor="#e2a93b" />
-        </linearGradient>
+        <radialGradient id="lg-sun" cx=".42" cy=".34" r=".7">
+          <stop offset="0" stopColor="#ffc58f" />
+          <stop offset=".45" stopColor="#f0703f" />
+          <stop offset="1" stopColor="#c2421f" />
+        </radialGradient>
+        <clipPath id="lg-card">
+          <rect x="30" y="14" width="60" height="88" rx="6" />
+        </clipPath>
       </defs>
-      <ellipse cx="60" cy="110" rx="34" ry="6" fill="#000" opacity=".18" />
-      <rect x="44" y="92" width="32" height="16" rx="3" fill="#7e1914" />
-      <path d="M26 46a34 30 0 0 1 68 0v48a6 6 0 0 1-6 6H32a6 6 0 0 1-6-6z" fill="url(#lg-front)" />
-      <path d="M26 46a34 30 0 0 1 68 0v4H26z" fill="#f26a5c" />
-      <rect x="22" y="44" width="76" height="8" rx="4" fill="url(#lg-gold)" />
-      <rect x="38" y="62" width="44" height="7" rx="3.5" fill="#4a0e0b" />
-      <g transform="rotate(-8 60 50)">
-        <rect x="42" y="28" width="36" height="38" rx="3" fill="#fffaf1" stroke="#e7dcc7" strokeWidth="1.5" />
-        <path d="M42 31l18 14 18-14" fill="none" stroke="#e7dcc7" strokeWidth="2" />
-        <circle cx="60" cy="47" r="6" fill="#d63b35" />
+      <g transform="rotate(-8 60 60)">
+        <rect x="30" y="20" width="60" height="88" rx="6" fill="#c9b893" />
+        <rect x="30" y="14" width="60" height="88" rx="6" fill="#fffdf8" />
+        <g clipPath="url(#lg-card)">
+          <circle cx="60" cy="64" r="17" fill="url(#lg-sun)" />
+          <rect x="30" y="64" width="60" height="40" fill="#22355e" />
+          <path d="M30 74 q7.5 -6 15 0 t15 0 t15 0 t15 0" fill="none" stroke="#4b67a6" strokeWidth="3" />
+          <path d="M30 86 q7.5 -6 15 0 t15 0 t15 0 t15 0" fill="none" stroke="#3b5288" strokeWidth="3" />
+        </g>
+        <rect x="68" y="22" width="15" height="18" rx="1.5" fill="none" stroke="#dd5530" strokeWidth="2" strokeDasharray="3 2" />
+        <rect x="38" y="24" width="5" height="7" fill="none" stroke="#dd5530" strokeWidth="1.6" />
+        <rect x="45" y="24" width="5" height="7" fill="none" stroke="#dd5530" strokeWidth="1.6" />
+        <rect x="52" y="24" width="5" height="7" fill="none" stroke="#dd5530" strokeWidth="1.6" />
       </g>
-      <rect x="38" y="64" width="44" height="5" fill="#4a0e0b" />
-      <rect x="44" y="78" width="32" height="10" rx="2" fill="#fffaf1" opacity=".9" />
     </svg>
   )
 }
@@ -58,7 +59,7 @@ export function Footer() {
   return (
     <footer className="site-footer">
       <svg className="footer-hills" viewBox="0 0 1440 80" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M0 0 H1440 V30 C 1200 70 1000 20 760 44 S 300 70 0 34Z" fill="#fbf4e6" />
+        <path d="M0 0 H1440 V30 C 1200 70 1000 20 760 44 S 300 70 0 34Z" fill="#f6f1e7" />
       </svg>
       <div className="wrap">
         <div className="footer-brand">
@@ -85,15 +86,13 @@ export function Footer() {
   )
 }
 
-/** Night-sky banner for inner pages, in the same look as the home hero. */
+/** Dawn-sky banner for inner pages, in the same look as the home hero. */
 export function PageHero({ title, sub, sticker }: { title: string; sub: string; sticker?: string }) {
   return (
     <section className="page-hero">
-      <Snow count={16} />
-      <svg className="hero-hills" viewBox="0 0 1440 200" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M0 110 C 220 50 420 130 640 90 S 1040 30 1240 90 S 1400 80 1440 70 V200 H0Z" fill="#fff" opacity=".07" />
-        <path d="M0 150 C 300 110 520 170 820 140 S 1240 110 1440 150 V200 H0Z" fill="#fbf4e6" />
-      </svg>
+      <Twinkle count={22} />
+      <div className="hero-sun" aria-hidden="true" />
+      <Sea />
       <div className="narrow">
         {sticker && <Sticker s={sticker} className="page-hero-stk" decorative />}
         <h1>{title}</h1>
@@ -103,27 +102,40 @@ export function PageHero({ title, sub, sticker }: { title: string; sub: string; 
   )
 }
 
-/** Light CSS snowfall; hidden for reduced motion. Deterministic so SSR and hydration match. */
-export function Snow({ count = 28 }: { count?: number }) {
-  const flakes = useMemo(
+/** Layered waves in front of the rising sun; the last layer is the page color. */
+export function Sea() {
+  return (
+    <svg className="hero-sea" viewBox="0 0 1440 200" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0 60 C 120 40 240 40 360 60 S 600 80 720 60 S 960 40 1080 60 S 1320 80 1440 60 V200 H0Z" fill="#1a2848" />
+      <path d="M0 92 C 160 72 320 72 480 92 S 800 112 960 92 S 1280 72 1440 92 V200 H0Z" fill="#22355e" />
+      <path d="M0 96 C 160 76 320 76 480 96 S 800 116 960 96 S 1280 76 1440 96" fill="none" stroke="#f58250" strokeOpacity=".45" strokeWidth="3" />
+      <path d="M0 128 C 180 110 360 110 540 128 S 900 146 1080 128 S 1350 112 1440 124 V200 H0Z" fill="#2e4577" />
+      <path d="M0 162 C 240 142 480 178 720 160 S 1200 142 1440 162 V200 H0Z" fill="#f6f1e7" />
+    </svg>
+  )
+}
+
+/** Twinkling stars in the dawn sky; still for reduced motion. Deterministic so SSR and hydration match. */
+export function Twinkle({ count = 28 }: { count?: number }) {
+  const stars = useMemo(
     () =>
       Array.from({ length: count }, (_, i) => {
         const r = (n: number) => ((i * 9301 + n * 49297) % 233280) / 233280
-        const size = 3 + r(1) * 5
+        const size = 2 + r(1) * 3
         return {
           left: `${r(2) * 100}%`,
+          top: `${r(5) * 100}%`,
           width: size,
           height: size,
-          animationDuration: `${9 + r(3) * 12}s`,
-          animationDelay: `-${r(4) * 20}s`,
-          opacity: 0.35 + r(5) * 0.5,
+          animationDuration: `${2.5 + r(3) * 3}s`,
+          animationDelay: `-${r(4) * 5}s`,
         }
       }),
     [count],
   )
   return (
-    <div className="snow" aria-hidden="true">
-      {flakes.map((s, i) => (
+    <div className="twinkle" aria-hidden="true">
+      {stars.map((s, i) => (
         <i key={i} style={s} />
       ))}
     </div>

@@ -4,16 +4,16 @@ import { THEMES, type ThemeId, LIMITS } from '../lib/shared'
 import { api, errorText, rememberOwned, track } from '../lib/client'
 
 export const SWATCH: Record<ThemeId, { bg: string; r: string }> = {
-  pine: { bg: '#1f4e3b', r: '#d63b35' },
-  candy: { bg: '#fff5f1', r: '#c8242f' },
-  frost: { bg: '#e8f2fb', r: '#2b4f86' },
-  cocoa: { bg: '#f2e2c6', r: '#b8462f' },
+  frost: { bg: '#22355e', r: '#dd5530' },
+  candy: { bg: '#c2421f', r: '#ebb84a' },
+  pine: { bg: '#1f4035', r: '#ebb84a' },
+  cocoa: { bg: '#e2c393', r: '#a8743c' },
 }
 
 export function CreateForm({ placement, compact }: { placement: string; compact?: boolean }) {
   const navigate = useNavigate()
   const [name, setName] = useState('')
-  const [theme, setTheme] = useState<ThemeId>('candy')
+  const [theme, setTheme] = useState<ThemeId>('frost')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 

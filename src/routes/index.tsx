@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { CreateForm } from '../components/CreateForm'
-import { Snow, seo } from '../components/Chrome'
+import { Sea, Twinkle, seo } from '../components/Chrome'
+import { Hagaki } from '../components/Hagaki'
 import { Sticker } from '../components/Sticker'
 
 const FAQ = [
@@ -92,11 +93,11 @@ export const Route = createFileRoute('/')({
   component: Home,
 })
 
-/** Hero art: a floating lacquer box of envelopes that open in turn. Decorative only. */
-const HERO: Array<{ s?: string; from: string; delay?: number }> = [
-  { from: 'ゆい' }, { s: '🎍', from: 'けんた', delay: 0 }, { from: 'みお' }, { from: 'りく' },
-  { s: '🐑', from: 'あや', delay: -2 }, { from: 'そうた' }, { from: 'はな' }, { s: '🗻', from: 'こうき', delay: -4 },
-  { from: 'さき' }, { from: 'ママ' }, { s: '🍊', from: 'ゆうと', delay: -1 }, { from: 'えま' },
+/** Hero art: a floating lacquer box of 年賀はがき; a few swing open in turn to show their sticker. Decorative only. */
+const HERO: Array<{ s: string; from: string; delay?: number }> = [
+  { s: 'tsuru', from: 'ゆい' }, { s: 'kadomatsu', from: 'けんた', delay: 0 }, { s: 'ume', from: 'みお' }, { s: 'manekineko', from: 'りく' },
+  { s: 'hitsuji', from: 'あや', delay: -2 }, { s: 'sensu', from: 'そうた' }, { s: 'kame', from: 'はな' }, { s: 'fuji', from: 'こうき', delay: -4 },
+  { s: 'takarabune', from: 'さき' }, { s: 'shishimai', from: 'ママ' }, { s: 'daruma', from: 'ゆうと', delay: -1 }, { s: 'omikuji', from: 'えま' },
 ]
 
 function HeroPost() {
@@ -109,17 +110,15 @@ function HeroPost() {
         </div>
         <div className="hc-doors">
           {HERO.map((d, i) => (
-            <div key={i} className={`hc-cell env${d.s ? ' cycle' : ''}`}>
-              {d.s && (
+            <div key={i} className={`hc-cell${d.delay !== undefined ? ' cycle' : ''}`}>
+              {d.delay !== undefined && (
                 <div className="hc-inside">
                   <Sticker s={d.s} decorative />
                 </div>
               )}
-              <div className="hc-leaf" style={d.s ? { animationDelay: `${d.delay}s` } : undefined}>
+              <div className="hc-leaf" style={d.delay !== undefined ? { animationDelay: `${d.delay}s` } : undefined}>
                 <div className="hc-face hc-front">
-                  <span className="hc-flap" />
-                  <span className="hc-seal">〆</span>
-                  <span className="hc-from">{d.from}</span>
+                  <Hagaki from={d.from} sticker={d.s} />
                 </div>
                 <div className="hc-face hc-back" />
               </div>
@@ -127,10 +126,10 @@ function HeroPost() {
           ))}
         </div>
       </div>
-      <Sticker s="🌄" decorative className="hc-float f1" />
-      <Sticker s="🪁" decorative className="hc-float f2" />
-      <Sticker s="🐑" decorative className="hc-float f3" />
-      <Sticker s="🎍" decorative className="hc-float f4" />
+      <Sticker s="kagamimochi" decorative className="hc-float f1" />
+      <Sticker s="hagoita" decorative className="hc-float f2" />
+      <Sticker s="hitsuji" decorative className="hc-float f3" />
+      <Sticker s="daruma" decorative className="hc-float f4" />
     </div>
   )
 }
@@ -141,15 +140,17 @@ function Home() {
   return (
     <>
       <section className="hero" id="top">
-        <Snow />
-        <svg className="hero-hills" viewBox="0 0 1440 200" preserveAspectRatio="none" aria-hidden="true">
-          <path d="M0 110 C 220 50 420 130 640 90 S 1040 30 1240 90 S 1400 80 1440 70 V200 H0Z" fill="#fff" opacity=".07" />
-          <path d="M0 150 C 300 110 520 170 820 140 S 1240 110 1440 150 V200 H0Z" fill="#fbf4e6" />
-        </svg>
+        <Twinkle />
+        <div className="hero-sun" aria-hidden="true" />
+        <Sea />
         <div className="wrap">
           <div className="hero-copy">
+            <span className="hero-kicker">2027 謹賀新年</span>
             <h1>
-              みんなの年賀状が、<em>元旦</em>にいっしょに届く。
+              <span>みんなの年賀状が、</span>
+              <span>
+                <em>元旦</em>にいっしょに届く。
+              </span>
             </h1>
             <p className="lead">
               あけおめポストは、友だちの年賀状をひとつのポストに集めて、1月1日0時にいっしょに開けるオンライン寄せ書きです。リンクを送るだけ。
@@ -173,17 +174,17 @@ function Home() {
         </div>
         <div className="steps">
           <div className="step">
-            <Sticker s="🎍" className="step-stk" decorative />
+            <Sticker s="kadomatsu" className="step-stk" decorative />
             <h3>ポストをつくる</h3>
             <p>名前を入れてデザインを選ぶだけ。メールアドレスも登録もいりません。</p>
           </div>
           <div className="step">
-            <Sticker s="💌" className="step-stk" decorative />
+            <Sticker s="otoshidama" className="step-stk" decorative />
             <h3>リンクを送る</h3>
             <p>LINEのグループやXに貼るだけ。友だちはスタンプを選んで、ひとこと年賀状を投函します。</p>
           </div>
           <div className="step">
-            <Sticker s="🌄" className="step-stk" decorative />
+            <Sticker s="hatsuhinode" className="step-stk" decorative />
             <h3>元旦に開ける</h3>
             <p>1月1日0時に鍵が開きます。届いた年賀状を1通ずつ開けて、新年のはじまりに。</p>
           </div>
@@ -197,7 +198,7 @@ function Home() {
               <span className="plaque">ゆいのあけおめポスト</span>
               <span className="mini-cab-count">9通 届いています</span>
             </p>
-            <div className="mini-cal mini-env">
+            <div className="mini-cal">
               {PREVIEW.map((f, i) => (
                 <div key={i} className={`d ${f ? 'e' : ''}`}>
                   {f && <span>{f}</span>}
@@ -212,7 +213,7 @@ function Home() {
               カウントダウンしながら、年賀状が増えていくのを待つ楽しみがあります。
             </p>
             <div className="demo-card">
-              <Sticker s="🐑" className="demo-stk" decorative />
+              <Sticker s="hitsuji" className="demo-stk" decorative />
               <p className="modal-kicker">謹賀新年 ・ けんたさんから</p>
               <div className="note-paper">
                 あけおめ！去年は引っ越しの手伝いありがとう。今年こそ、みんなで富士山のぼろう。今年もよろしく！
@@ -245,12 +246,12 @@ function Home() {
         </div>
         <div className="ideas">
           {[
-            ['仲よしグループ', '🎉', 'グループLINEにリンクを貼れば、みんなのあけおめが1か所に。'],
-            ['離れて暮らす家族', '🍊', 'おじいちゃん、おばあちゃん、いとこ。遠くの家族からもまとめて届きます。'],
-            ['部活・サークル', '🎴', '卒業した先輩や後輩にも。メンバーの年賀状をまとめて贈れます。'],
-            ['職場・チーム', '🍵', '堅すぎない新年のあいさつに。上司や同僚へのひとことにも。'],
-            ['推し活なかま', '🌸', 'SNSでつながった友だちとも、住所を交換せずに年賀状を。'],
-            ['自分あて', '🌄', '自分のポストをつくって、友だちに書いてもらおう。'],
+            ['仲よしグループ', 'shishimai', 'グループLINEにリンクを貼れば、みんなのあけおめが1か所に。'],
+            ['離れて暮らす家族', 'kagamimochi', 'おじいちゃん、おばあちゃん、いとこ。遠くの家族からもまとめて届きます。'],
+            ['部活・サークル', 'hagoita', '卒業した先輩や後輩にも。メンバーの年賀状をまとめて贈れます。'],
+            ['職場・チーム', 'daruma', '堅すぎない新年のあいさつに。上司や同僚へのひとことにも。'],
+            ['推し活なかま', 'manekineko', 'SNSでつながった友だちとも、住所を交換せずに年賀状を。'],
+            ['自分あて', 'hatsuhinode', '自分のポストをつくって、友だちに書いてもらおう。'],
           ].map(([b, s, t]) => (
             <div className="idea" key={b}>
               <Sticker s={s} className="idea-stk" decorative />
@@ -270,12 +271,12 @@ function Home() {
         </div>
         <div className="ideas">
           {[
-            ['去年のありがとう', '🎁', 'ちゃんとお礼を言えていなかったこと、ひとつ。'],
-            ['今年いっしょにやりたいこと', '🗻', '旅行、ごはん、挑戦。書いたら約束になります。'],
-            ['去年いちばんの思い出', '🍡', 'あの日のこと、覚えてる？で始めてみよう。'],
-            ['内輪ネタ', '🐶', 'ふたりにしかわからない、ひとことだけ。'],
-            ['新年の願いごと', '⛩️', '相手の一年がいい年になるように。'],
-            ['干支にちなんで', '🐑', '未年の2027年は、ひつじのスタンプで。'],
+            ['去年のありがとう', 'otoshidama', 'ちゃんとお礼を言えていなかったこと、ひとつ。'],
+            ['今年いっしょにやりたいこと', 'fuji', '旅行、ごはん、挑戦。書いたら約束になります。'],
+            ['去年いちばんの思い出', 'tako', 'あの日のこと、覚えてる？で始めてみよう。'],
+            ['内輪ネタ', 'omikuji', 'ふたりにしかわからない、ひとことだけ。'],
+            ['新年の願いごと', 'ema', '相手の一年がいい年になるように。'],
+            ['干支にちなんで', 'hitsuji', '未年の2027年は、ひつじのスタンプで。'],
           ].map(([b, s, t]) => (
             <div className="idea" key={b}>
               <Sticker s={s} className="idea-stk" decorative />
@@ -316,11 +317,11 @@ function Home() {
 
       <section className="wrap">
         <div className="cta-band">
-          <Snow count={14} />
-          <Sticker s="🎍" className="cta-stk s1" decorative />
-          <Sticker s="🌅" className="cta-stk s2" decorative />
-          <Sticker s="🐑" className="cta-stk s3" decorative />
-          <Sticker s="🪁" className="cta-stk s4" decorative />
+          <Twinkle count={18} />
+          <Sticker s="kadomatsu" className="cta-stk s1" decorative />
+          <Sticker s="hatsuhinode" className="cta-stk s2" decorative />
+          <Sticker s="hitsuji" className="cta-stk s3" decorative />
+          <Sticker s="tako" className="cta-stk s4" decorative />
           <h2>年末のうちに、ポストを立てよう</h2>
           <p>早めにリンクを送るほど、元旦に開ける年賀状が増えます。</p>
           <a href="#top" className="btn btn-gold" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>

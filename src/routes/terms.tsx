@@ -5,7 +5,7 @@ export const Route = createFileRoute('/terms')({
   head: () => seo({ title: '利用規約｜あけおめポスト', description: 'あけおめポストを使うときのルール。', path: '/terms' }),
   component: () => (
     <>
-      <PageHero title="利用規約" sub="最終更新：2026年12月4日" sticker="💌" />
+      <PageHero title="利用規約" sub="最終更新：2026年12月4日" sticker="ema" />
       <div className="narrow prose">
         <p>あけおめポストは、友だちの年賀状をひとつのポストに集めて元旦に開ける、無料のサービスです。ご利用いただくことで、この規約に同意したものとみなします。</p>
         <h2>やさしく使ってください</h2>

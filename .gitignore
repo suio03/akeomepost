@@ -7,3 +7,6 @@ dist
 worker-configuration.d.ts
 dev.log
 .testcal
+
+# Raw 1024px sticker renders (the site uses public/stickers/*.webp)
+design/stickers-src/
