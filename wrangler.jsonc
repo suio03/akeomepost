@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "akeomepost",
+  // TODO before first deploy: account_id of the Cloudflare account that owns akeomepost.com
+  //.
+  "compatibility_date": "2026-11-20",
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "src/server.ts",
+  // Daily: delete every post from February 1 (Japan time) of its New Year (see cleanup() in src/server/api.ts).
+  "triggers": { "crons": ["17 3 * * *"] },
+  "routes": [
+    { "pattern": "akeomepost.com", "custom_domain": true },
+    { "pattern": "www.akeomepost.com", "custom_domain": true }
+  ],
+  "workers_dev": false,
+  // Pages go through the Worker first (www → apex redirect, noindex headers); hashed bundles skip it.
+  "assets": { "binding": "ASSETS", "html_handling": "drop-trailing-slash", "run_worker_first": ["/*", "!/assets/*"] },
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "akeomepost",
+      // TODO: replace with the id from `wrangler d1 create akeomepost` (local dev works with this placeholder).
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

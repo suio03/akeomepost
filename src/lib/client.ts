@@ -1,0 +1,109 @@
+// Browser-only helpers: local keys, API calls, analytics.
+
+export const SITE_URL = 'https://akeomepost.com'
+export const SITE_NAME = 'あけおめポスト'
+
+type Owned = Record<string, { k: string; name: string; at: number }>
+type Written = Record<string, { name: string; at: number }>
+
+const read = <T,>(key: string, fallback: T): T => {
+  try {
+    const v = localStorage.getItem(key)
+    return v ? (JSON.parse(v) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+const write = (key: string, v: unknown) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(v))
+  } catch {}
+}
+const rand = (n: number) => {
+  const a = 'abcdefghjkmnpqrstuvwxyz23456789'
+  return [...crypto.getRandomValues(new Uint8Array(n))].map((b) => a[b % a.length]).join('')
+}
+
+export const owned = () => read<Owned>('ap_owned', {})
+export const ownerKey = (id: string) => owned()[id]?.k ?? null
+export function rememberOwned(id: string, k: string, name: string) {
+  const o = owned()
+  o[id] = { k, name: name || o[id]?.name || '', at: o[id]?.at ?? Date.now() }
+  write('ap_owned', o)
+}
+export function forgetOwned(id: string) {
+  const o = owned()
+  delete o[id]
+  write('ap_owned', o)
+}
+
+export function writerKey() {
+  let w = read<string | null>('ap_writer', null)
+  if (!w) {
+    w = rand(24)
+    write('ap_writer', w)
+  }
+  return w
+}
+export const written = () => read<Written>('ap_written', {})
+export function rememberWritten(id: string, name: string) {
+  const o = written()
+  o[id] = { name, at: o[id]?.at ?? Date.now() }
+  write('ap_written', o)
+}
+export function forgetWritten(id: string) {
+  const o = written()
+  delete o[id]
+  write('ap_written', o)
+}
+export const lastFrom = () => read<string>('ap_from', '')
+export const saveFrom = (s: string) => write('ap_from', s)
+
+export class ApiError extends Error {
+  constructor(public code: string, public status: number) {
+    super(code)
+  }
+}
+export async function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    method: init?.method ?? (init?.body ? 'POST' : 'GET'),
+    headers: init?.body ? { 'content-type': 'application/json' } : undefined,
+    body: init?.body ? JSON.stringify(init.body) : undefined,
+  })
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string }
+  if (!res.ok) throw new ApiError(data.error ?? 'server', res.status)
+  return data
+}
+
+export const ERRORS: Record<string, string> = {
+  name_required: 'ポストの名前を入れてください。',
+  from_required: '差出人の名前を入れてください。',
+  body_required: 'メッセージを書いてください。',
+  no_links: 'URL・メールアドレス・電話番号は書けません。ことばだけで届けましょう。',
+  already_written: 'このポストにはもう年賀状を出しています。届いた年賀状は書き直せます。',
+  already_opened: 'この年賀状はもう開封されたので、書き直せません。',
+  post_full: 'このポストは満杯です。',
+  limit: '同じネットワークからの投稿が多すぎます。また明日お試しください。',
+  closed: 'このポストは受付を終了しました。',
+  own_post: '自分のポストには出せません。リンクを友だちに送ってください。',
+  too_early: 'まだ開けられません。1月1日0時（日本時間）までお待ちください。',
+  cannot_delete: 'もう開封されたので取り消せません。',
+  not_found: 'このポストは見つかりませんでした。削除された可能性があります。',
+  server: 'エラーが起きました。もう一度お試しください。',
+}
+export const errorText = (e: unknown) =>
+  ERRORS[e instanceof ApiError ? e.code : 'server'] ?? ERRORS.server
+
+declare global {
+  interface Window {
+    plausible?: ((event: string, opts?: { props?: Record<string, string | number | boolean> }) => void) & { q?: unknown[] }
+  }
+}
+export function track(event: string, props?: Record<string, string | number | boolean>) {
+  try {
+    window.plausible?.(event, props ? { props } : undefined)
+  } catch {}
+}
+
+export const postUrl = (id: string) => `${SITE_URL}/p/${id}`
+export const ownerUrl = (id: string, k: string) => `${SITE_URL}/p/${id}#k=${k}`

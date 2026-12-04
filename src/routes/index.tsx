@@ -1,0 +1,333 @@
+import { createFileRoute } from '@tanstack/react-router'
+import { CreateForm } from '../components/CreateForm'
+import { Snow, seo } from '../components/Chrome'
+import { Sticker } from '../components/Sticker'
+
+const FAQ = [
+  {
+    q: 'あけおめポストとは何ですか？',
+    a: '友だちからの年賀状をひとつのポストに集めて、元旦（1月1日0時）にいっしょに開くオンラインの寄せ書きサービスです。ポストをつくってリンクを送ると、友だちが1人1通ずつ、ひとことの年賀状とスタンプを投函できます。',
+  },
+  {
+    q: '無料ですか？登録は必要ですか？',
+    a: '無料です。ポストをつくる人も、年賀状を書く友だちも、会員登録・メールアドレス・アプリのインストールは必要ありません。LINEなどで届いたリンクをブラウザで開くだけで使えます。',
+  },
+  {
+    q: '元旦より前に読むことはできますか？',
+    a: 'できません。年賀状は1月1日0時（日本時間）まで封をしたままで、サーバー側で鍵をかけています。それまでは誰から届いたか（差出人の名前とスタンプ）だけが見えます。',
+  },
+  {
+    q: '年賀状には何を書けますか？',
+    a: 'スタンプ1つと、200文字までのメッセージです。差出人の名前は20文字まで。写真・動画・URL・メールアドレス・電話番号は書けません。ことばだけで届ける、シンプルな年賀状です。',
+  },
+  {
+    q: '1人で何通まで出せますか？',
+    a: '1つのポストに1人1通です。元旦に開封されるまでは、何度でも書き直したり取り消したりできます。',
+  },
+  {
+    q: '年賀状を読めるのは誰ですか？',
+    a: 'ポストをつくった人だけです。年賀状を書いた友だちは自分の年賀状を見られますが、ほかの人の年賀状の中身は見えません。',
+  },
+  {
+    q: '紙の年賀状のかわりになりますか？',
+    a: '郵便の年賀状とはちがい、はがき代も住所もいりません。住所を知らない友だちや、海外にいる家族からも届きます。そのかわり、手書きの文字や写真は送れません。紙の年賀状と組み合わせて使うのもおすすめです。',
+  },
+  {
+    q: '別のスマホでポストを開くには？',
+    a: 'ポストをつくったブラウザが「マイポスト」として覚えています。別の端末で開くときは、ポストのページにある「持ち主用リンク」を保存して使ってください。このリンクは年賀状を開けられる鍵なので、人には送らないでください。',
+  },
+  {
+    q: '年賀状はいつまで残りますか？',
+    a: '1月31日まで読めます。2月1日を過ぎると、ポストと年賀状はすべて自動で削除されます。残したい年賀状はスクリーンショットで保存してください。',
+  },
+]
+
+const FACTS: Array<[string, string]> = [
+  ['開封日時', '1月1日 0:00（日本時間）、サーバーで鍵をかけています'],
+  ['書く人', '友だち・家族・同僚。1人1通まで'],
+  ['1通の中身', 'スタンプ1つ＋200文字までのメッセージ'],
+  ['届く前に見えるもの', '差出人の名前とスタンプだけ'],
+  ['シェア', 'リンク1つ。LINE・X・メールなどどこでも'],
+  ['登録', '不要（つくる人も書く人も）'],
+  ['料金', '無料'],
+  ['書けないもの', '写真・動画・URL・連絡先'],
+  ['データ', '1月31日を過ぎるとすべて削除'],
+]
+
+const TITLE = 'あけおめポスト｜みんなの年賀状が元旦に届くオンライン寄せ書き（無料・登録不要）'
+const DESCRIPTION =
+  '友だちの年賀状をひとつのポストに集めて、元旦0時にいっしょに開けるオンライン寄せ書き。リンクを送るだけで、登録不要・無料。あけおめメッセージを1人1通ずつ届けよう。'
+
+export const Route = createFileRoute('/')({
+  head: () => {
+    const h = seo({ title: TITLE, description: DESCRIPTION, path: '/' })
+    return {
+      ...h,
+      scripts: [
+        {
+          type: 'application/ld+json',
+          children: JSON.stringify({
+            '@context': 'https://schema.org',
+            '@graph': [
+              {
+                '@type': 'WebApplication',
+                name: 'あけおめポスト',
+                url: 'https://akeomepost.com/',
+                inLanguage: 'ja',
+                applicationCategory: 'LifestyleApplication',
+                operatingSystem: 'Any',
+                description: DESCRIPTION,
+                offers: { '@type': 'Offer', price: '0', priceCurrency: 'JPY' },
+              },
+              {
+                '@type': 'FAQPage',
+                mainEntity: FAQ.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),
+              },
+            ],
+          }),
+        },
+      ],
+    }
+  },
+  component: Home,
+})
+
+/** Hero art: a floating lacquer box of envelopes that open in turn. Decorative only. */
+const HERO: Array<{ s?: string; from: string; delay?: number }> = [
+  { from: 'ゆい' }, { s: '🎍', from: 'けんた', delay: 0 }, { from: 'みお' }, { from: 'りく' },
+  { s: '🐑', from: 'あや', delay: -2 }, { from: 'そうた' }, { from: 'はな' }, { s: '🗻', from: 'こうき', delay: -4 },
+  { from: 'さき' }, { from: 'ママ' }, { s: '🍊', from: 'ゆうと', delay: -1 }, { from: 'えま' },
+]
+
+function HeroPost() {
+  return (
+    <div className="hc-scene" aria-hidden="true">
+      <div className="hc-glow" />
+      <div className="hc-cab">
+        <div className="hc-top">
+          <span className="plaque">2027年 元旦</span>
+        </div>
+        <div className="hc-doors">
+          {HERO.map((d, i) => (
+            <div key={i} className={`hc-cell env${d.s ? ' cycle' : ''}`}>
+              {d.s && (
+                <div className="hc-inside">
+                  <Sticker s={d.s} decorative />
+                </div>
+              )}
+              <div className="hc-leaf" style={d.s ? { animationDelay: `${d.delay}s` } : undefined}>
+                <div className="hc-face hc-front">
+                  <span className="hc-flap" />
+                  <span className="hc-seal">〆</span>
+                  <span className="hc-from">{d.from}</span>
+                </div>
+                <div className="hc-face hc-back" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <Sticker s="🌄" decorative className="hc-float f1" />
+      <Sticker s="🪁" decorative className="hc-float f2" />
+      <Sticker s="🐑" decorative className="hc-float f3" />
+      <Sticker s="🎍" decorative className="hc-float f4" />
+    </div>
+  )
+}
+
+const PREVIEW = ['ゆい', 'けんた', 'みお', 'りく', 'あや', 'そうた', 'はな', 'こうき', 'さき', '', '', '']
+
+function Home() {
+  return (
+    <>
+      <section className="hero" id="top">
+        <Snow />
+        <svg className="hero-hills" viewBox="0 0 1440 200" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0 110 C 220 50 420 130 640 90 S 1040 30 1240 90 S 1400 80 1440 70 V200 H0Z" fill="#fff" opacity=".07" />
+          <path d="M0 150 C 300 110 520 170 820 140 S 1240 110 1440 150 V200 H0Z" fill="#fbf4e6" />
+        </svg>
+        <div className="wrap">
+          <div className="hero-copy">
+            <h1>
+              みんなの年賀状が、<em>元旦</em>にいっしょに届く。
+            </h1>
+            <p className="lead">
+              あけおめポストは、友だちの年賀状をひとつのポストに集めて、1月1日0時にいっしょに開けるオンライン寄せ書きです。リンクを送るだけ。
+            </p>
+            <CreateForm placement="hero" compact />
+            <ul className="ticks">
+              <li>無料</li>
+              <li>登録・アプリ不要</li>
+              <li>元旦まで開けられない</li>
+              <li>LINEで送れる</li>
+            </ul>
+          </div>
+          <HeroPost />
+        </div>
+      </section>
+
+      <section className="block wrap" id="how">
+        <div className="section-head">
+          <h2>あけおめポストのつかい方</h2>
+          <p>つくるのは1人、書くのはみんな。元旦に開けるのは、ポストをつくったあなたです。</p>
+        </div>
+        <div className="steps">
+          <div className="step">
+            <Sticker s="🎍" className="step-stk" decorative />
+            <h3>ポストをつくる</h3>
+            <p>名前を入れてデザインを選ぶだけ。メールアドレスも登録もいりません。</p>
+          </div>
+          <div className="step">
+            <Sticker s="💌" className="step-stk" decorative />
+            <h3>リンクを送る</h3>
+            <p>LINEのグループやXに貼るだけ。友だちはスタンプを選んで、ひとこと年賀状を投函します。</p>
+          </div>
+          <div className="step">
+            <Sticker s="🌄" className="step-stk" decorative />
+            <h3>元旦に開ける</h3>
+            <p>1月1日0時に鍵が開きます。届いた年賀状を1通ずつ開けて、新年のはじまりに。</p>
+          </div>
+        </div>
+      </section>
+
+      <section className="block wrap">
+        <div className="split">
+          <div className="mini-cab" aria-label="ポストの例">
+            <p className="mini-cab-top">
+              <span className="plaque">ゆいのあけおめポスト</span>
+              <span className="mini-cab-count">9通 届いています</span>
+            </p>
+            <div className="mini-cal mini-env">
+              {PREVIEW.map((f, i) => (
+                <div key={i} className={`d ${f ? 'e' : ''}`}>
+                  {f && <span>{f}</span>}
+                </div>
+              ))}
+            </div>
+          </div>
+          <div>
+            <h2>元旦までは、だれから届いたかだけ</h2>
+            <p>
+              大晦日まで、ポストに見えるのは差出人の名前とスタンプだけ。中身は1月1日0時まで、つくった本人も読めません。
+              カウントダウンしながら、年賀状が増えていくのを待つ楽しみがあります。
+            </p>
+            <div className="demo-card">
+              <Sticker s="🐑" className="demo-stk" decorative />
+              <p className="modal-kicker">謹賀新年 ・ けんたさんから</p>
+              <div className="note-paper">
+                あけおめ！去年は引っ越しの手伝いありがとう。今年こそ、みんなで富士山のぼろう。今年もよろしく！
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="block narrow">
+        <div className="section-head">
+          <h2>あけおめポストの特徴</h2>
+        </div>
+        <table className="facts">
+          <tbody>
+            {FACTS.map(([k, v]) => (
+              <tr key={k}>
+                <th scope="row">{k}</th>
+                <td>{v}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="block wrap">
+        <div className="section-head">
+          <h2>こんな人たちの年賀状に</h2>
+          <p>住所を知らなくても、はがきがなくても、リンクひとつで新年のあいさつが集まります。</p>
+        </div>
+        <div className="ideas">
+          {[
+            ['仲よしグループ', '🎉', 'グループLINEにリンクを貼れば、みんなのあけおめが1か所に。'],
+            ['離れて暮らす家族', '🍊', 'おじいちゃん、おばあちゃん、いとこ。遠くの家族からもまとめて届きます。'],
+            ['部活・サークル', '🎴', '卒業した先輩や後輩にも。メンバーの年賀状をまとめて贈れます。'],
+            ['職場・チーム', '🍵', '堅すぎない新年のあいさつに。上司や同僚へのひとことにも。'],
+            ['推し活なかま', '🌸', 'SNSでつながった友だちとも、住所を交換せずに年賀状を。'],
+            ['自分あて', '🌄', '自分のポストをつくって、友だちに書いてもらおう。'],
+          ].map(([b, s, t]) => (
+            <div className="idea" key={b}>
+              <Sticker s={s} className="idea-stk" decorative />
+              <div>
+                <b>{b}</b>
+                <span>{t}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="block wrap">
+        <div className="section-head">
+          <h2>年賀状のひとこと、なにを書く？</h2>
+          <p>短くても、気持ちは伝わります。リンクといっしょに友だちに送ってみてください。</p>
+        </div>
+        <div className="ideas">
+          {[
+            ['去年のありがとう', '🎁', 'ちゃんとお礼を言えていなかったこと、ひとつ。'],
+            ['今年いっしょにやりたいこと', '🗻', '旅行、ごはん、挑戦。書いたら約束になります。'],
+            ['去年いちばんの思い出', '🍡', 'あの日のこと、覚えてる？で始めてみよう。'],
+            ['内輪ネタ', '🐶', 'ふたりにしかわからない、ひとことだけ。'],
+            ['新年の願いごと', '⛩️', '相手の一年がいい年になるように。'],
+            ['干支にちなんで', '🐑', '未年の2027年は、ひつじのスタンプで。'],
+          ].map(([b, s, t]) => (
+            <div className="idea" key={b}>
+              <Sticker s={s} className="idea-stk" decorative />
+              <div>
+                <b>{b}</b>
+                <span>{t}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="block narrow">
+        <div className="section-head">
+          <h2>紙の年賀状、あけおめLINEとのちがい</h2>
+        </div>
+        <p>
+          紙の年賀状は、はがきを買って、住所を調べて、年末までに投函する必要があります。あけおめLINEは手軽ですが、
+          元旦0時に通知がいっせいに届いて、ほかのメッセージに埋もれてしまいがちです。
+        </p>
+        <p>
+          あけおめポストは、その間にあるサービスです。友だちは年末のうちに好きなタイミングで書いておき、年賀状は1か所にたまります。
+          そして元旦に、届いた年賀状を1通ずつ開けられます。写真や手書きは送れませんが、住所がいらず、無料で、何人からでも届きます。
+        </p>
+      </section>
+
+      <section className="block narrow faq" id="faq">
+        <div className="section-head">
+          <h2>よくある質問</h2>
+        </div>
+        {FAQ.map((f) => (
+          <details key={f.q}>
+            <summary>{f.q}</summary>
+            <p>{f.a}</p>
+          </details>
+        ))}
+      </section>
+
+      <section className="wrap">
+        <div className="cta-band">
+          <Snow count={14} />
+          <Sticker s="🎍" className="cta-stk s1" decorative />
+          <Sticker s="🌅" className="cta-stk s2" decorative />
+          <Sticker s="🐑" className="cta-stk s3" decorative />
+          <Sticker s="🪁" className="cta-stk s4" decorative />
+          <h2>年末のうちに、ポストを立てよう</h2>
+          <p>早めにリンクを送るほど、元旦に開ける年賀状が増えます。</p>
+          <a href="#top" className="btn btn-gold" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>
+            あけおめポストをつくる
+          </a>
+        </div>
+      </section>
+    </>
+  )
+}
