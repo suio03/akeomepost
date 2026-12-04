@@ -164,7 +164,7 @@ function PostPage() {
       return flash('まだ空いています。リンクを送って、年賀状を集めよう。')
     }
     if (l?.mine) return setModal({ kind: 'mine' })
-    if (l) return flash(`${l.from}さんの年賀状です。中身はポストの持ち主だけが読めます。`)
+    if (l) return flash(`${l.from}さんの年賀状です。中身を読めるのは、ポストの持ち主と書いた本人だけです。`)
     if (post.myLetter) return flash('このポストにはもう出しています。あなたの年賀状は書き直せます。')
     if (post.closed) return flash('このポストは受付を終了しました。')
     setModal({ kind: 'write' })
@@ -187,7 +187,7 @@ function PostPage() {
             {post.isOwner
               ? unlocked
                 ? '元旦になりました。届いた年賀状を1通ずつ開けてみよう。'
-                : '友だちの年賀状がここに届きます。1月1日0時（日本時間）になったら、いっしょに開けられます。'
+                : '友だちの年賀状がここに届きます。1月1日0時（日本時間）になったら、まとめて開けられます。'
               : post.myLetter
                 ? '年賀状は元旦まで封をしたまま届きます。'
                 : `ひとこと年賀状を書いて投函しよう。${post.season}年1月1日0時まで封をしたまま届きます。`}
@@ -786,7 +786,7 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
       <form onSubmit={submit}>
         <h2>{mine ? '年賀状を書き直す' : `${post.name}に年賀状を書く`}</h2>
         <p className="muted">
-          {post.season}年1月1日0時まで封をしたまま届きます。中身を読めるのはポストの持ち主だけ。元旦までは何度でも書き直せます。
+          {post.season}年1月1日0時まで封をしたまま届きます。中身を読めるのは、ポストの持ち主とあなただけ。元旦までは何度でも書き直せます。
         </p>
         <div className="field">
           <b>切手（スタンプ）を選ぶ</b>

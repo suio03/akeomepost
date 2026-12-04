@@ -307,7 +307,7 @@ export async function makeSharePic(kind: PicKind, p: PicInput): Promise<Blob> {
   canvas.height = H
   const ctx = canvas.getContext('2d')!
   // Fontsource splits the Japanese font into many subsets: ask for the exact characters drawn so each subset is in before drawing.
-  const text = `${p.name}${p.season}年賀状を届けてねいま通届いています最初の1投函しようコード元旦謹賀新年が届きました！ほか友だちの年賀状が元旦にいっしょに届くakeomepost.com/codeで入力1月1日0時まで封をしたまま届きますあけおめポスト${etoOf(p.season)}0123456789ABCDEFGHJKMNPQRSTUVWXYZ`
+  const text = `${p.name}${p.season}年賀状を届けてねいま通届いています最初の1投函しようコード元旦謹賀新年が届きました！ほか友だちの年賀状が元旦にまとめて届くakeomepost.com/codeで入力1月1日0時まで封をしたまま届きますあけおめポスト${etoOf(p.season)}0123456789ABCDEFGHJKMNPQRSTUVWXYZ`
   await Promise.all([document.fonts?.load(f(900, 40), text), document.fonts?.load(f(700, 40), text)]).catch(() => {})
   const files = [...new Set(p.stickers.slice(0, 12))]
   const loaded = new Map<string, HTMLImageElement | null>()
@@ -373,7 +373,7 @@ export async function makeSharePic(kind: PicKind, p: PicInput): Promise<Blob> {
     }
     ctx.fillStyle = 'rgba(255,255,255,0.92)'
     ctx.font = f(700, story ? 38 : 32)
-    ctx.fillText('友だちの年賀状が元旦にいっしょに届く', W / 2, y)
+    ctx.fillText('友だちの年賀状が元旦にまとめて届く', W / 2, y)
     if (story) {
       ctx.fillText('akeomepost.com', W / 2, y + 56)
       brand(ctx, logo, W / 2, Math.min(H - 220, y + 170), 34)

@@ -19,7 +19,7 @@ export async function withShareTags(res: Response, env: Env, id: string, origin:
   const title = `${info.name}｜あけおめポストに年賀状を届けよう`
   const desc =
     info.count > 0
-      ? `いま${info.count}通の年賀状が届いています。ひとこと書いて投函すると、${info.season}年1月1日0時にいっしょに開きます。登録不要・無料。`
+      ? `いま${info.count}通の年賀状が届いています。ひとこと書いて投函すると、${info.season}年1月1日0時にポストの持ち主が開けます。登録不要・無料。`
       : `ひとこと年賀状を書いて投函しよう。${info.season}年1月1日0時まで封をしたまま届きます。登録不要・無料。`
   const url = `${origin}/p/${info.id}`
   const content: Record<string, string> = { 'og:title': title, 'og:description': desc, 'og:url': url, description: desc }

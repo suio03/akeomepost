@@ -13,7 +13,7 @@ export type SharePost = { id: string; name: string; theme: string; season: numbe
 
 const coarse = () => matchMedia('(pointer: coarse)').matches
 const picInput = (p: SharePost): PicInput => ({ id: p.id, name: p.name, theme: p.theme, season: p.season, stickers: p.letters.map((l) => l.sticker) })
-export const inviteText = (p: SharePost) => `${p.name}に年賀状を届けてね📮 ひとこと書いて投函すると、元旦にいっしょに開けます`
+export const inviteText = (p: SharePost) => `${p.name}に年賀状を届けてね📮 ひとこと書いて投函してくれたら、元旦にまとめて開けます`
 export const lineHref = (text: string, url: string) => `https://line.me/R/share?text=${encodeURIComponent(`${text}\n${url}`)}`
 export const xHref = (text: string, url: string) =>
   `https://x.com/intent/post?${new URLSearchParams({ text, url, hashtags: 'あけおめポスト,年賀状' })}`
@@ -193,7 +193,7 @@ export function SharePanel({
   post, who, flash, pic, compact,
 }: { post: SharePost; who: 'owner' | 'friend'; flash: (t: string) => void; pic: ReturnType<typeof useSharePic>; compact?: boolean }) {
   const link = postUrl(post.id)
-  const text = who === 'owner' ? inviteText(post) : `${post.name}に年賀状を届けよう📮 元旦にいっしょに開くポストです`
+  const text = who === 'owner' ? inviteText(post) : `${post.name}に年賀状を届けよう📮 元旦まで封をしたまま届くポストです`
   const [canNative, setCanNative] = useState(false)
   useEffect(() => setCanNative(!!navigator.share && coarse()), [])
   const from = who
@@ -275,7 +275,7 @@ export function ResultShare({ post, opened, pic, flash }: { post: SharePost; ope
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [n])
   if (n === 0) return null
-  const text = `${n}通の年賀状が届きました🎍 友だちの年賀状が元旦にいっしょに届く「あけおめポスト」`
+  const text = `${n}通の年賀状が届きました🎍 友だちの年賀状が元旦にまとめて届く「あけおめポスト」`
   const site = 'https://akeomepost.com'
   return (
     <div className="share-card result-card">

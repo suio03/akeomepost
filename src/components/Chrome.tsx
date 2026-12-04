@@ -72,7 +72,7 @@ export function Footer() {
             </span>
           </Link>
           <p>
-            友だちの年賀状がひとつのポストに集まり、元旦にいっしょに開くサービス。
+            友だちの年賀状がひとつのポストに集まり、元旦にまとめて開けるサービス。
             <br />
             無料・登録不要。年賀状は1月31日を過ぎるとすべて削除されます。
           </p>
@@ -160,7 +160,7 @@ export function seo({ title, description, path, noindex }: { title: string; desc
       { property: 'og:image', content: 'https://akeomepost.com/og.png' },
       { property: 'og:image:width', content: '1200' },
       { property: 'og:image:height', content: '630' },
-      { property: 'og:image:alt', content: 'あけおめポスト：友だちの年賀状が集まって、元旦にいっしょに開くポスト' },
+      { property: 'og:image:alt', content: 'あけおめポスト：友だちの年賀状が集まって、元旦にまとめて開けるポスト' },
       { name: 'twitter:card', content: 'summary_large_image' },
       ...(noindex ? [{ name: 'robots', content: 'noindex' }] : []),
     ],
