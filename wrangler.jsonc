@@ -1,8 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "akeomepost",
-  // TODO before first deploy: account_id of the Cloudflare account that owns akeomepost.com
-  //.
+  "account_id": "243d6ed1349a9715c49fd73ff9c60b40",
   "compatibility_date": "2026-11-20",
   "compatibility_flags": ["nodejs_compat"],
   "main": "src/server.ts",
@@ -20,8 +19,7 @@
     {
       "binding": "DB",
       "database_name": "akeomepost",
-      // TODO: replace with the id from `wrangler d1 create akeomepost` (local dev works with this placeholder).
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "bb59316f-b902-4372-939d-ffb1713c8812",
       "migrations_dir": "migrations"
     }
   ]
