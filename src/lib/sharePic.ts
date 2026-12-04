@@ -2,7 +2,7 @@
 //   invite: 1080×1920 for Instagram / TikTok stories. Links in those can't always be tapped, so the post code is printed on it
 //           and friends type it at akeomepost.com/code. Sealed cards show only their stamp, never a name or a word of the letter.
 //   result: after New Year's Day, "N通の年賀状が届きました" with the stamps that came: 1080×1920 for stories, 1080×1080 for X and LINE.
-import { STICKER_ART, etoOf, formatCode } from './shared'
+import { STICKER_ART, etoOf, formatCode, isUnlocked, matsuEnd } from './shared'
 
 type Look = { bg: [string, string]; frame: [string, string]; edge: string; rec: string; rim: string; accent: string }
 const LOOKS: Record<string, Look> = {
@@ -307,7 +307,7 @@ export async function makeSharePic(kind: PicKind, p: PicInput): Promise<Blob> {
   canvas.height = H
   const ctx = canvas.getContext('2d')!
   // Fontsource splits the Japanese font into many subsets: ask for the exact characters drawn so each subset is in before drawing.
-  const text = `${p.name}${p.season}年賀状を届けてねいま通届いています最初の1投函しようコード元旦謹賀新年が届きました！ほか友だちの年賀状が元旦にまとめて届くakeomepost.com/codeで入力1月1日0時まで封をしたまま届きますあけおめポスト${etoOf(p.season)}0123456789ABCDEFGHJKMNPQRSTUVWXYZ`
+  const text = `${p.name}${p.season}年賀状を届けてねいま通届いています最初の1投函しようコード元旦謹賀新年が届きました！ほか友だちの年賀状が元旦にまとめて届くakeomepost.com/codeで入力1月1日0時まで封をしたまま届きます1月7日まで、まだ間に合いますいまからでもあけおめポスト${etoOf(p.season)}0123456789ABCDEFGHJKMNPQRSTUVWXYZ`
   await Promise.all([document.fonts?.load(f(900, 40), text), document.fonts?.load(f(700, 40), text)]).catch(() => {})
   const files = [...new Set(p.stickers.slice(0, 12))]
   const loaded = new Map<string, HTMLImageElement | null>()
@@ -346,7 +346,8 @@ export async function makeSharePic(kind: PicKind, p: PicInput): Promise<Blob> {
     ctx.fillText('akeomepost.com/code で入力', W / 2, y)
     ctx.fillStyle = 'rgba(255,255,255,0.8)'
     ctx.font = f(700, 30)
-    ctx.fillText('1月1日0時まで封をしたまま届きます', W / 2, y + 52)
+    const late = !isUnlocked(p.season) ? '1月1日0時まで封をしたまま届きます' : Date.now() < matsuEnd(p.season) ? '1月7日まで、まだ間に合います' : 'いまからでも間に合います'
+    ctx.fillText(late, W / 2, y + 52)
     brand(ctx, logo, W / 2, Math.min(H - 190, y + 150), 36)
   } else {
     const story = kind === 'result-story'

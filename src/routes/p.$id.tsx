@@ -9,7 +9,7 @@ import {
   IN_APP_NAME, api, errorText, externalUrl, forgetOwned, forgetWritten, inAppBrowser, lastFrom, linkReply, owned, ownerKey, ownerUrl, postUrl,
   rememberOwned, rememberWritten, saveFrom, track, writerKey, type InApp,
 } from '../lib/client'
-import { LIMITS, STICKERS, STICKER_ART, etoOf, isSticker } from '../lib/shared'
+import { LIMITS, STICKERS, STICKER_ART, etoOf, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
 
 type Letter = {
   id: number; from: string; sticker: string; mine: boolean; opened: boolean; body: string | null
@@ -189,8 +189,12 @@ function PostPage() {
                 ? '元旦になりました。届いた年賀状を1通ずつ開けてみよう。'
                 : '友だちの年賀状がここに届きます。1月1日0時（日本時間）になったら、まとめて開けられます。'
               : post.myLetter
-                ? '年賀状は元旦まで封をしたまま届きます。'
-                : `ひとこと年賀状を書いて投函しよう。${post.season}年1月1日0時まで封をしたまま届きます。`}
+                ? unlocked
+                  ? post.myLetter.opened ? '持ち主があなたの年賀状を開けました。' : '元旦になりました。あなたの年賀状は、持ち主がいつでも開けられます。'
+                  : '年賀状は元旦まで封をしたまま届きます。'
+                : unlocked
+                  ? post.closed ? '元旦になりました。' : `${lateLine(post.season)}投函すると、すぐ持ち主に届きます。`
+                  : `ひとこと年賀状を書いて投函しよう。${post.season}年1月1日0時まで封をしたまま届きます。`}
           </p>
           <div className="stats">
             <span className="chip">{count}通 届いています</span>
@@ -317,6 +321,13 @@ function PostPage() {
 
         {post.isOwner && !unlocked && <ReminderCard post={post} />}
         {post.isOwner && unlocked && <ResultShare post={post} opened={count - unopened.length} pic={pic} flash={flash} />}
+        {post.isOwner && unlocked && !post.closed && Date.now() < matsuEnd(post.season) && (
+          <div className="share-card">
+            <h2>1月7日までは、まだ間に合います</h2>
+            <p className="muted" style={{ color: 'rgba(255,255,255,0.78)' }}>松の内のあいだは年賀状。まだ書いていない友だちにもリンクを送ろう。届いた年賀状はすぐ開けられます。</p>
+            <SharePanel post={post} who="owner" flash={flash} pic={pic} />
+          </div>
+        )}
         {post.isOwner && <OwnerTools post={post} flash={flash} reload={load} />}
 
         {!post.isOwner && (
@@ -548,7 +559,9 @@ function ReplyPrompt({
     setMine(latest ? { id: latest[0], k: latest[1].k, name: latest[1].name } : null)
   }, [post.id])
 
-  const sealed = `${post.season}年1月1日0時にポストの持ち主が開けます。元旦までは何度でも書き直せます。`
+  const sealed = isUnlocked(post.season)
+    ? 'ポストの持ち主がすぐに開けられます。開封されるまでは書き直せます。'
+    : `${post.season}年1月1日0時にポストの持ち主が開けます。元旦までは何度でも書き直せます。`
   if (letter.replyPost) {
     if (!justWrote) return null
     return (
@@ -786,7 +799,9 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
       <form onSubmit={submit}>
         <h2>{mine ? '年賀状を書き直す' : `${post.name}に年賀状を書く`}</h2>
         <p className="muted">
-          {post.season}年1月1日0時まで封をしたまま届きます。中身を読めるのは、ポストの持ち主とあなただけ。元旦までは何度でも書き直せます。
+          {isUnlocked(post.season)
+            ? 'すぐに持ち主に届きます。中身を読めるのは、ポストの持ち主とあなただけ。開封されるまでは書き直せます。'
+            : `${post.season}年1月1日0時まで封をしたまま届きます。中身を読めるのは、ポストの持ち主とあなただけ。元旦までは何度でも書き直せます。`}
         </p>
         <div className="field">
           <b>切手（スタンプ）を選ぶ</b>

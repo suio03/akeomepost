@@ -1,3 +1,4 @@
+import { isUnlocked } from '../lib/shared'
 // Share-preview tags for /p/<id>: the post's own name and letter count in the title and description.
 // The image stays the site-wide /og.png (a per-post image would need a Japanese font in the Worker).
 
@@ -17,8 +18,9 @@ export async function withShareTags(res: Response, env: Env, id: string, origin:
   const info = await postInfo(env, id).catch(() => null)
   if (!info) return res
   const title = `${info.name}｜あけおめポストに年賀状を届けよう`
-  const desc =
-    info.count > 0
+  const desc = isUnlocked(info.season)
+    ? `元旦を過ぎても、まだ間に合います。ひとこと年賀状を書いて投函すると、すぐ持ち主に届きます。登録不要・無料。`
+    : info.count > 0
       ? `いま${info.count}通の年賀状が届いています。ひとこと書いて投函すると、${info.season}年1月1日0時にポストの持ち主が開けます。登録不要・無料。`
       : `ひとこと年賀状を書いて投函しよう。${info.season}年1月1日0時まで封をしたまま届きます。登録不要・無料。`
   const url = `${origin}/p/${info.id}`

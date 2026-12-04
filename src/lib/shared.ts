@@ -77,6 +77,12 @@ export function seasonFor(now = Date.now()) {
 export const unlockAt = (season: number) => Date.UTC(season, 0, 1) - JST
 export const isUnlocked = (season: number, now = Date.now()) => now >= unlockAt(season)
 
+/** 松の内: greetings still count as 年賀状 through January 7 Japan time. Letters are accepted after it too, until the owner closes the post. */
+export const matsuEnd = (season: number) => Date.UTC(season, 0, 8) - JST
+/** After New Year: a late letter still goes in, and the owner can open it at once. */
+export const lateLine = (season: number, now = Date.now()) =>
+  now < matsuEnd(season) ? '元旦を過ぎても、1月7日（松の内）までは年賀状が間に合います。' : '元旦を過ぎても、いまから投函できます。'
+
 /** Every post and letter of a season is deleted from February 1 Japan time. */
 export const deleteAt = (season: number) => Date.UTC(season, 1, 1) - JST
 

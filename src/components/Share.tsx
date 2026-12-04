@@ -6,14 +6,17 @@
 // can't share or download) the picture opens on screen to save with a long press.
 import { useEffect, useRef, useState } from 'react'
 import { inAppBrowser, postUrl, track } from '../lib/client'
-import { formatCode } from '../lib/shared'
+import { formatCode, isUnlocked, matsuEnd } from '../lib/shared'
 import { makeSharePic, type PicInput, type PicKind } from '../lib/sharePic'
 
 export type SharePost = { id: string; name: string; theme: string; season: number; letters: Array<{ sticker: string }>; unlockAt: number }
 
 const coarse = () => matchMedia('(pointer: coarse)').matches
 const picInput = (p: SharePost): PicInput => ({ id: p.id, name: p.name, theme: p.theme, season: p.season, stickers: p.letters.map((l) => l.sticker) })
-export const inviteText = (p: SharePost) => `${p.name}に年賀状を届けてね📮 ひとこと書いて投函してくれたら、元旦にまとめて開けます`
+export const inviteText = (p: SharePost) =>
+  isUnlocked(p.season)
+    ? `${p.name}に年賀状を届けてね📮 ${Date.now() < matsuEnd(p.season) ? '1月7日まで受付中。' : ''}ひとこと書いて投函してくれたら、すぐ開けます`
+    : `${p.name}に年賀状を届けてね📮 ひとこと書いて投函してくれたら、元旦にまとめて開けます`
 export const lineHref = (text: string, url: string) => `https://line.me/R/share?text=${encodeURIComponent(`${text}\n${url}`)}`
 export const xHref = (text: string, url: string) =>
   `https://x.com/intent/post?${new URLSearchParams({ text, url, hashtags: 'あけおめポスト,年賀状' })}`
@@ -193,7 +196,7 @@ export function SharePanel({
   post, who, flash, pic, compact,
 }: { post: SharePost; who: 'owner' | 'friend'; flash: (t: string) => void; pic: ReturnType<typeof useSharePic>; compact?: boolean }) {
   const link = postUrl(post.id)
-  const text = who === 'owner' ? inviteText(post) : `${post.name}に年賀状を届けよう📮 元旦まで封をしたまま届くポストです`
+  const text = who === 'owner' ? inviteText(post) : isUnlocked(post.season) ? `${post.name}に年賀状を届けよう📮 元旦を過ぎても、まだ間に合います` : `${post.name}に年賀状を届けよう📮 元旦まで封をしたまま届くポストです`
   const [canNative, setCanNative] = useState(false)
   useEffect(() => setCanNative(!!navigator.share && coarse()), [])
   const from = who
