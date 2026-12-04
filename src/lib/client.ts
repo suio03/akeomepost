@@ -56,6 +56,14 @@ export function forgetWritten(id: string) {
   delete o[id]
   write('ap_written', o)
 }
+/**
+ * Tell the owner of `sourceId` about my own post, so they can write back (返事).
+ * Uses this browser's writer key for my letter there and the owner key of my post.
+ */
+export async function linkReply(sourceId: string, postId: string, postKey: string) {
+  await api(`/p/${sourceId}/reply-post`, { body: { w: writerKey(), post: postId, postKey } })
+}
+
 export const lastFrom = () => read<string>('ap_from', '')
 export const saveFrom = (s: string) => write('ap_from', s)
 
@@ -90,6 +98,7 @@ export const ERRORS: Record<string, string> = {
   cannot_delete: 'もう開封されたので取り消せません。',
   not_found: 'このポストは見つかりませんでした。削除された可能性があります。',
   server: 'エラーが起きました。もう一度お試しください。',
+  forbidden: 'このポストは操作できません。',
 }
 export const errorText = (e: unknown) =>
   ERRORS[e instanceof ApiError ? e.code : 'server'] ?? ERRORS.server

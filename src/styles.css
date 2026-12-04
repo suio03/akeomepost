@@ -354,7 +354,7 @@ section.block { padding: 80px 0 0; }
 .cal-page .wrap { position: relative; }
 .cal-head { text-align: center; margin-bottom: 26px; }
 .cal-head .kicker { letter-spacing: 0.1em; font-size: 0.85rem; font-weight: 700; color: var(--c-accent); }
-.cal-head h1 { color: #fff; font-size: clamp(2rem, 5vw, 3.1rem); margin: 6px 0 8px; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.3); }
+.cal-head h1 { color: #fff; font-size: clamp(2rem, 5vw, 3.1rem); margin: 6px 0 8px; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.3); text-wrap: balance; word-break: auto-phrase; }
 .cal-head p { opacity: 0.92; margin: 0 auto; max-width: 36em; }
 .stats { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin: 16px 0 0; }
 .chip { background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.22); padding: 6px 14px; border-radius: 999px; font-weight: 700; font-size: 0.9rem; }
@@ -516,6 +516,19 @@ section.block { padding: 80px 0 0; }
 /* New post: keep the owner link */
 .notice.onboard p { color: var(--muted); font-size: 0.92rem; margin: 0 0 12px; text-align: left; }
 .notice.onboard p b { color: var(--ink); }
+/* Writing back (返事) */
+.notice.reply-prompt { border: 3px solid var(--kin, #ebb84a); }
+.reply-why { font-size: 0.92rem; color: var(--ink); margin: 0 auto 14px; max-width: 520px; text-align: left; }
+.reply-row { display: flex; gap: 14px; align-items: center; justify-content: center; flex-wrap: wrap; }
+.notice.reply-prompt .create-card { box-shadow: none; margin: 0 auto; padding: 0; background: transparent; border: 0; }
+.notice.replies { text-align: left; }
+.notice.replies h2, .notice.replies > p { text-align: center; }
+.notice.replies ul { list-style: none; margin: 12px auto 0; padding: 0; max-width: 520px; display: grid; gap: 8px; }
+.notice.replies li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 14px; background: rgba(0, 0, 0, 0.04); }
+.reply-stk { width: 36px; height: 36px; flex: none; }
+.reply-name { flex: 1; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reply-done { font-size: 0.85rem; color: var(--muted); font-weight: 700; }
+.reply-btn { display: inline-flex; margin-top: 12px; }
 .notice.inapp { text-align: left; border: 3px solid var(--kin, #ebb84a); }
 .notice.inapp p { color: var(--muted); font-size: 0.92rem; margin: 0 0 12px; }
 .notice.inapp .row { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -684,7 +697,7 @@ section.block { padding: 80px 0 0; }
   /* Post page */
   .cal-page { padding: 24px 0 40px; }
   .cal-head { margin-bottom: 18px; }
-  .cal-head h1 { font-size: clamp(1.8rem, 8vw, 2.4rem); }
+  .cal-head h1 { font-size: clamp(1.5rem, 7vw, 2.4rem); }
   .cal-head p { font-size: 0.95rem; }
   .stats { gap: 6px; margin-top: 12px; }
   .chip { font-size: 0.8rem; padding: 5px 11px; white-space: nowrap; }

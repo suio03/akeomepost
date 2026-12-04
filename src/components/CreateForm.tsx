@@ -1,7 +1,7 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { THEMES, type ThemeId, LIMITS } from '../lib/shared'
-import { api, errorText, rememberOwned, track } from '../lib/client'
+import { api, errorText, linkReply, rememberOwned, track } from '../lib/client'
 
 export const SWATCH: Record<ThemeId, { bg: string; r: string }> = {
   frost: { bg: '#22355e', r: '#dd5530' },
@@ -10,9 +10,15 @@ export const SWATCH: Record<ThemeId, { bg: string; r: string }> = {
   cocoa: { bg: '#e2c393', r: '#a8743c' },
 }
 
-export function CreateForm({ placement, compact }: { placement: string; compact?: boolean }) {
+/**
+ * `replyTo`: the post the visitor just wrote to. Once the new post exists, its owner is told about it,
+ * so they can write back.
+ */
+export function CreateForm({
+  placement, compact, initialName = '', replyTo, submitLabel,
+}: { placement: string; compact?: boolean; initialName?: string; replyTo?: string; submitLabel?: string }) {
   const navigate = useNavigate()
-  const [name, setName] = useState('')
+  const [name, setName] = useState(initialName)
   const [theme, setTheme] = useState<ThemeId>('frost')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -26,6 +32,12 @@ export function CreateForm({ placement, compact }: { placement: string; compact?
       const r = await api<{ id: string; ownerKey: string }>('/p', { body: { name, theme } })
       rememberOwned(r.id, r.ownerKey, name.trim())
       track('post_created', { theme, placement })
+      if (replyTo) {
+        await linkReply(replyTo, r.id, r.ownerKey).then(
+          () => track('reply_linked', { via: 'new' }),
+          () => {},
+        )
+      }
       navigate({ to: '/p/$id', params: { id: r.id }, search: { new: 1 } })
     } catch (err) {
       setError(errorText(err))
@@ -73,7 +85,7 @@ export function CreateForm({ placement, compact }: { placement: string; compact?
         </div>
       </div>
       <button className="btn btn-red" style={{ width: '100%' }} disabled={busy}>
-        {busy ? 'ポストを立てています…' : '無料でポストをつくる'}
+        {busy ? 'ポストを立てています…' : (submitLabel ?? '無料でポストをつくる')}
       </button>
       {error && <p className="error">{error}</p>}
     </form>

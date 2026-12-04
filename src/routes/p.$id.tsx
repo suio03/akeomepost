@@ -6,13 +6,17 @@ import { Sticker } from '../components/Sticker'
 import { CreateForm } from '../components/CreateForm'
 import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, useSharePic } from '../components/Share'
 import {
-  IN_APP_NAME, api, errorText, externalUrl, forgetOwned, forgetWritten, inAppBrowser, lastFrom, ownerKey, ownerUrl, postUrl,
+  IN_APP_NAME, api, errorText, externalUrl, forgetOwned, forgetWritten, inAppBrowser, lastFrom, linkReply, owned, ownerKey, ownerUrl, postUrl,
   rememberOwned, rememberWritten, saveFrom, track, writerKey, type InApp,
 } from '../lib/client'
 import { LIMITS, STICKERS, STICKER_ART, etoOf, isSticker } from '../lib/shared'
 
-type Letter = { id: number; from: string; sticker: string; mine: boolean; opened: boolean; body: string | null }
-type MyLetter = { id: number; from: string; sticker: string; body: string; opened: boolean }
+type Letter = {
+  id: number; from: string; sticker: string; mine: boolean; opened: boolean; body: string | null
+  /** Owner only: the writer's own post, if they shared it, and whether this browser already wrote back. */
+  replyPost: string | null; replied: boolean
+}
+type MyLetter = { id: number; from: string; sticker: string; body: string; opened: boolean; replyPost: string | null }
 type Post = {
   id: string; name: string; theme: string; season: number; closed: boolean; isOwner: boolean
   unlockAt: number; deleteAt: number; now: number
@@ -28,7 +32,12 @@ type Modal =
   | null
 
 export const Route = createFileRoute('/p/$id')({
-  validateSearch: (s: Record<string, unknown>) => ({ new: s.new ? 1 : undefined }) as { new?: number },
+  // new: just created. from: the visitor's own post they came from to write back (返事).
+  validateSearch: (s: Record<string, unknown>) =>
+    ({
+      new: s.new ? 1 : undefined,
+      from: typeof s.from === 'string' && /^[a-z0-9]{8}$/.test(s.from) ? s.from : undefined,
+    }) as { new?: number; from?: string },
   head: () =>
     seo({
       title: 'あけおめポストに年賀状を届けよう',
@@ -192,16 +201,18 @@ function PostPage() {
 
         {post.isOwner && inApp && <InAppNotice app={inApp} id={post.id} flash={flash} />}
 
-        {!post.isOwner && justWrote && (
-          <div className="notice">
-            <h2>年賀状を投函しました 💌</h2>
-            <p className="muted">
-              {post.season}年1月1日にポストの持ち主が開けます。それまではいつでも書き直せます。
-            </p>
-            <a href="#own" className="btn btn-red btn-small" onClick={() => track('cta_own_post', { from: 'after_letter' })}>
-              自分のポストもつくる
-            </a>
-          </div>
+        {!post.isOwner && post.myLetter && (
+          <ReplyPrompt
+            post={post}
+            letter={
+              search.from && search.from !== post.id && ownerKey(search.from)
+                ? { ...post.myLetter, replyPost: post.myLetter.replyPost ?? search.from }
+                : post.myLetter
+            }
+            justWrote={justWrote}
+            flash={flash}
+            reload={load}
+          />
         )}
 
         {!post.isOwner && post.closed && !post.myLetter && (
@@ -229,6 +240,8 @@ function PostPage() {
             </button>
           </div>
         )}
+
+        {post.isOwner && <OwnerReplies postId={post.id} letters={post.letters} />}
 
         <Cabinet
           plaque={`${post.season}年 元旦`}
@@ -267,7 +280,7 @@ function PostPage() {
             )}
             {post.myLetter && (
               <button className="btn btn-gold" onClick={() => setModal({ kind: 'mine' })}>
-                {post.myLetter.opened ? '自分の年賀状を見る' : '自分の年賀状を見る・直す'}
+                {post.myLetter.opened ? '自分の年賀状を見る' : '自分の年賀状を直す'}
               </button>
             )}
             <button className="btn btn-ghost" onClick={() => setModal({ kind: 'share' })}>
@@ -308,7 +321,11 @@ function PostPage() {
 
         {!post.isOwner && (
           <div id="own" style={{ maxWidth: 520, margin: '40px auto 0' }}>
-            <CreateForm placement="post" />
+            <CreateForm
+              placement="post"
+              replyTo={post.myLetter && !post.myLetter.replyPost ? post.id : undefined}
+              initialName={post.myLetter ? `${post.myLetter.from}のあけおめポスト` : ''}
+            />
           </div>
         )}
 
@@ -331,6 +348,11 @@ function PostPage() {
             setModal(null)
             if (updated) flash('書き直しました')
             else {
+              // Writing back from my own post: link it, so the friend sees it as answered.
+              const k = search.from && search.from !== post.id ? ownerKey(search.from) : null
+              if (k && search.from) {
+                linkReply(post.id, search.from, k).then(() => { track('reply_linked', { via: 'reply' }); load() }, () => {})
+              }
               setJustWrote(true)
               window.scrollTo({ top: 0, behavior: 'smooth' })
             }
@@ -357,6 +379,7 @@ function PostPage() {
           post={post}
           letter={modal.letter}
           next={unopened.find((l) => l.id !== modal.letter.id) ?? null}
+          reply={post.letters.find((l) => l.id === modal.letter.id) ?? null}
           onNext={(l) => { setModal(null); openLetter(l) }}
           onClose={() => { setModal(null); load() }}
         />
@@ -505,6 +528,115 @@ function ReminderCard({ post }: { post: Post }) {
       >
         {added ? 'もう一度追加' : 'カレンダーに追加'}
       </a>
+    </div>
+  )
+}
+
+/**
+ * Friend, after writing: 年賀状 are answered. Their own post lets this post's owner write back,
+ * so it is one tap away, with the name already filled in.
+ */
+function ReplyPrompt({
+  post, letter, justWrote, flash, reload,
+}: { post: Post; letter: MyLetter; justWrote: boolean; flash: (t: string) => void; reload: () => void }) {
+  const [mine, setMine] = useState<{ id: string; k: string; name: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    const latest = Object.entries(owned())
+      .filter(([pid]) => pid !== post.id)
+      .sort((a, b) => b[1].at - a[1].at)[0]
+    setMine(latest ? { id: latest[0], k: latest[1].k, name: latest[1].name } : null)
+  }, [post.id])
+
+  const sealed = `${post.season}年1月1日0時にポストの持ち主が開けます。元旦までは何度でも書き直せます。`
+  if (letter.replyPost) {
+    if (!justWrote) return null
+    return (
+      <div className="notice">
+        <h2>年賀状を投函しました 💌</h2>
+        <p className="muted">{sealed}</p>
+        <p className="muted" style={{ margin: 0 }}>あなたのポストのことも、持ち主に知らせてあります。</p>
+        <Link to="/p/$id" params={{ id: letter.replyPost }} className="btn btn-ghost btn-small" style={{ marginTop: 12 }}>
+          自分のポストにもどる
+        </Link>
+      </div>
+    )
+  }
+
+  async function share() {
+    if (!mine) return
+    setBusy(true)
+    try {
+      await linkReply(post.id, mine.id, mine.k)
+      track('reply_linked', { via: 'existing' })
+      flash('あなたのポストを知らせました')
+      reload()
+    } catch (e) {
+      flash(errorText(e))
+    }
+    setBusy(false)
+  }
+
+  return (
+    <div className="notice reply-prompt">
+      <h2>{justWrote ? '年賀状を投函しました 💌' : '返事の年賀状をもらおう'}</h2>
+      {justWrote && <p className="muted">{sealed}</p>}
+      <p className="reply-why">
+        年賀状は、もらったら返すもの。{mine ? 'あなたのポストを知らせると' : 'あなたもポストをつくると'}
+        、持ち主に知らせが届いて<b>返事の年賀状</b>をもらえます。
+      </p>
+      {mine ? (
+        <div className="reply-row">
+          <button type="button" className="btn btn-red" disabled={busy} onClick={share}>
+            「{mine.name || 'あなたのポスト'}」を知らせる
+          </button>
+          <a href="#own" className="btn-link" onClick={() => track('cta_own_post', { from: 'after_letter' })}>
+            新しくつくる
+          </a>
+        </div>
+      ) : (
+        <CreateForm
+          placement="after_letter"
+          compact
+          replyTo={post.id}
+          initialName={`${letter.from}のあけおめポスト`}
+          submitLabel="ポストをつくって知らせる"
+        />
+      )}
+    </div>
+  )
+}
+
+/** Owner: friends who shared their own post. Writing back is the custom; this keeps track of who is left. */
+function OwnerReplies({ postId, letters }: { postId: string; letters: Letter[] }) {
+  const rows = letters.filter((l) => l.replyPost)
+  if (!rows.length) return null
+  const left = rows.filter((l) => !l.replied).length
+  return (
+    <div className="notice replies">
+      <h2>{left ? `返事を書こう（あと${left}人）` : '返事をぜんぶ書きました'}</h2>
+      <p className="muted">この友だちもポストをつくりました。年賀状のお返しを届けよう。</p>
+      <ul>
+        {rows.map((l) => (
+          <li key={l.id}>
+            <Sticker s={l.sticker} className="reply-stk" decorative />
+            <span className="reply-name">{l.from}さん</span>
+            {l.replied ? (
+              <span className="reply-done">返事ずみ</span>
+            ) : (
+              <Link
+                to="/p/$id"
+                params={{ id: l.replyPost! }}
+                search={{ from: postId }}
+                className="btn btn-gold btn-small"
+                onClick={() => track('reply_clicked', { from: 'list' })}
+              >
+                返事を書く
+              </Link>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }
@@ -737,8 +869,8 @@ function MineModal({
 }
 
 function OpenModal({
-  post, letter, next, onNext, onClose,
-}: { post: Post; letter: Opened; next: Letter | null; onNext: (l: Letter) => void; onClose: () => void }) {
+  post, letter, next, reply, onNext, onClose,
+}: { post: Post; letter: Opened; next: Letter | null; reply: Letter | null; onNext: (l: Letter) => void; onClose: () => void }) {
   const [confirmDel, setConfirmDel] = useState(false)
   const k = ownerKey(post.id)!
   return (
@@ -746,6 +878,17 @@ function OpenModal({
       <p className="modal-kicker">謹賀新年</p>
       <h2>{letter.from}さんから</h2>
       <div className="note-paper">{letter.body}</div>
+      {reply?.replyPost && !reply.replied && (
+        <Link
+          to="/p/$id"
+          params={{ id: reply.replyPost }}
+          search={{ from: post.id }}
+          className="btn btn-gold btn-small reply-btn"
+          onClick={() => track('reply_clicked', { from: 'letter' })}
+        >
+          {letter.from}さんに返事を書く
+        </Link>
+      )}
       <div className="modal-actions" style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 12, flexWrap: 'wrap' }}>
         {next ? (
           <button className="btn btn-red btn-small" onClick={() => onNext(next)}>

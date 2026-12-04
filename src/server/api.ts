@@ -9,6 +9,7 @@ type Post = {
 }
 type Letter = {
   id: number; from_name: string; sticker: string; body: string; writer_hash: string; opened_at: number | null
+  reply_post: string | null
 }
 
 const json = (data: unknown, status = 200) =>
@@ -68,7 +69,10 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   const isOwner = keyOk(k) && (await sha(k)) === post.owner_hash
   const writerHash = keyOk(w) ? await sha(`w:${w}`) : null
   const letters = async () =>
-    (await env.DB.prepare('SELECT id, from_name, sticker, body, writer_hash, opened_at FROM letters WHERE post_id = ? ORDER BY id')
+    (await env.DB.prepare(
+      `SELECT l.id, l.from_name, l.sticker, l.body, l.writer_hash, l.opened_at,
+        CASE WHEN p.hidden = 0 THEN l.reply_post END AS reply_post
+       FROM letters l LEFT JOIN posts p ON p.id = l.reply_post WHERE l.post_id = ? ORDER BY l.id`)
       .bind(id).all<Letter>()).results
   const unlocked = isUnlocked(post.season)
 
@@ -76,6 +80,17 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   if (rest === '' && req.method === 'GET') {
     const list = await letters()
     const mine = writerHash ? list.find((l) => l.writer_hash === writerHash) : undefined
+    // Owner: which friends' posts this browser has already written back to.
+    const replyIds = isOwner ? [...new Set(list.map((l) => l.reply_post).filter((x): x is string => !!x))] : []
+    const replied = new Set<string>()
+    // D1 allows 100 bound values per query.
+    for (let i = 0; writerHash && i < replyIds.length; i += 90) {
+      const ids = replyIds.slice(i, i + 90)
+      const r = await env.DB.prepare(
+        `SELECT post_id FROM letters WHERE writer_hash = ? AND post_id IN (${ids.map(() => '?').join(',')})`,
+      ).bind(writerHash, ...ids).all<{ post_id: string }>()
+      for (const x of r.results) replied.add(x.post_id)
+    }
     return json({
       id: post.id, name: post.name, theme: post.theme, season: post.season, closed: !!post.closed, isOwner,
       unlockAt: unlockAt(post.season), deleteAt: deleteAt(post.season), now: Date.now(),
@@ -86,8 +101,12 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
         mine: l === mine,
         opened: !!l.opened_at,
         body: isOwner && l.opened_at ? l.body : null,
+        replyPost: isOwner ? l.reply_post : null,
+        replied: isOwner && !!l.reply_post && replied.has(l.reply_post),
       })),
-      myLetter: mine ? { id: mine.id, from: mine.from_name, sticker: mine.sticker, body: mine.body, opened: !!mine.opened_at } : null,
+      myLetter: mine
+        ? { id: mine.id, from: mine.from_name, sticker: mine.sticker, body: mine.body, opened: !!mine.opened_at, replyPost: mine.reply_post }
+        : null,
     })
   }
 
@@ -121,6 +140,19 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     ).bind(id, from, body.sticker, text, writerHash, ipHash, now, now).run()
     if (!r.meta.changes) return fail('already_written', 409)
     return json({ ok: true, id: r.meta.last_row_id })
+  }
+
+  // POST /api/p/:id/reply-post — a writer tells the owner about their own post, so the owner can write back.
+  // Needs the writer's key for the letter here and the owner key of the post being shared.
+  if (rest === '/reply-post' && req.method === 'POST') {
+    if (!writerHash) return fail('bad_writer')
+    const target = typeof body.post === 'string' && /^[a-z0-9]{8}$/.test(body.post) ? body.post : null
+    if (!target || target === id || !keyOk(body.postKey)) return fail('bad_post')
+    const tp = await env.DB.prepare('SELECT owner_hash, hidden FROM posts WHERE id = ?').bind(target).first<{ owner_hash: string; hidden: number }>()
+    if (!tp || tp.hidden || tp.owner_hash !== (await sha(body.postKey))) return fail('forbidden', 403)
+    const r = await env.DB.prepare('UPDATE letters SET reply_post = ? WHERE post_id = ? AND writer_hash = ?')
+      .bind(target, id, writerHash).run()
+    return r.meta.changes ? json({ ok: true }) : fail('not_found', 404)
   }
 
   // DELETE /api/p/:id/letters/:lid — the writer takes back a sealed letter, or the owner removes any.
