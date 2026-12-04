@@ -29,6 +29,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # worker-configuration.d.ts is generated, not committed.
+      - run: pnpm run cf-typegen
       - run: pnpm run typecheck
       - run: pnpm run build
       # Before the deploy, so new code never runs against an old schema. No-op when nothing is pending.
