@@ -171,7 +171,8 @@ function PostPage() {
   }
 
   // Always show some empty slots so the wall looks like it is waiting for more.
-  const slots = Math.max(12, Math.ceil((count + (post.closed ? 0 : 1)) / 6) * 6)
+  // Whole rows of 12 fill both the 6-column (desktop) and 4-column (phone) grid.
+  const slots = Math.max(12, Math.ceil((count + (post.closed ? 0 : 1)) / 12) * 12)
   const empties = Array.from({ length: slots - count })
 
   return (
