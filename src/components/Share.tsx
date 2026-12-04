@@ -18,6 +18,12 @@ export const inviteText = (p: SharePost) =>
     ? `${p.name}に年賀状を届けてね📮 ${Date.now() < matsuEnd(p.season) ? '1月7日まで受付中。' : ''}ひとこと書いて投函してくれたら、すぐ開けます`
     : `${p.name}に年賀状を届けてね📮 ひとこと書いて投函してくれたら、元旦にまとめて開けます`
 export const lineHref = (text: string, url: string) => `https://line.me/R/share?text=${encodeURIComponent(`${text}\n${url}`)}`
+/** Opens a share page from a plain button: content blockers hide links that point at line.me or x.com share pages. */
+export function openOut(url: string) {
+  const w = window.open(url, '_blank')
+  if (w) w.opener = null
+  else location.href = url
+}
 export const xHref = (text: string, url: string) =>
   `https://x.com/intent/post?${new URLSearchParams({ text, url, hashtags: 'あけおめポスト,年賀状' })}`
 
@@ -206,28 +212,28 @@ export function SharePanel({
     flash(who === 'owner' ? 'リンクをコピーしました。グループに貼りつけよう！' : 'リンクをコピーしました')
   }
   return (
-    <div className={`share-panel${compact ? ' compact' : ''}`}>
-      <a className="btn btn-line share-line" href={lineHref(text, link)} target="_blank" rel="noopener" onClick={() => track('link_shared', { from, via: 'line' })}>
+    <div className={`send-panel${compact ? ' compact' : ''}`}>
+      <button type="button" className="btn btn-green send-line" onClick={() => { track('link_shared', { from, via: 'line' }); openOut(lineHref(text, link)) }}>
         <span className="sh-ic">{I.line}</span>
         LINEで送る
-      </a>
-      <div className="share-grid">
-        <a className="share-tile t-x" href={xHref(text, link)} target="_blank" rel="noopener" onClick={() => track('link_shared', { from, via: 'x' })}>
+      </button>
+      <div className="send-grid">
+        <button type="button" className="send-tile t-x" onClick={() => { track('link_shared', { from, via: 'x' }); openOut(xHref(text, link)) }}>
           <span className="sh-ic">{I.x}</span>X
-        </a>
-        <button type="button" className="share-tile t-ig" onPointerEnter={() => pic.prepare('invite')} onTouchStart={() => pic.prepare('invite')} onClick={() => pic.share('invite', 'instagram')} disabled={pic.busy === 'invite'}>
+        </button>
+        <button type="button" className="send-tile t-ig" onPointerEnter={() => pic.prepare('invite')} onTouchStart={() => pic.prepare('invite')} onClick={() => pic.share('invite', 'instagram')} disabled={pic.busy === 'invite'}>
           <span className="sh-ic">{I.instagram}</span>Instagram
         </button>
-        <button type="button" className="share-tile t-tt" onPointerEnter={() => pic.prepare('invite')} onTouchStart={() => pic.prepare('invite')} onClick={() => pic.share('invite', 'tiktok')} disabled={pic.busy === 'invite'}>
+        <button type="button" className="send-tile t-tt" onPointerEnter={() => pic.prepare('invite')} onTouchStart={() => pic.prepare('invite')} onClick={() => pic.share('invite', 'tiktok')} disabled={pic.busy === 'invite'}>
           <span className="sh-ic">{I.tiktok}</span>TikTok
         </button>
-        <button type="button" className="share-tile t-copy" onClick={copy}>
+        <button type="button" className="send-tile t-copy" onClick={copy}>
           <span className="sh-ic">{I.link}</span>コピー
         </button>
         {canNative && (
           <button
             type="button"
-            className="share-tile t-more"
+            className="send-tile t-more"
             onClick={async () => {
               try {
                 await navigator.share({ title: 'あけおめポスト', text, url: link })
@@ -239,8 +245,8 @@ export function SharePanel({
           </button>
         )}
       </div>
-      {pic.busy === 'invite' && <p className="share-note">画像をつくっています…</p>}
-      <p className="share-code">
+      {pic.busy === 'invite' && <p className="send-note">画像をつくっています…</p>}
+      <p className="send-code">
         <span>コード</span>
         <b>{formatCode(post.id)}</b>
         <small>リンクが押せないSNSでは akeomepost.com/code で入力</small>
@@ -281,27 +287,27 @@ export function ResultShare({ post, opened, pic, flash }: { post: SharePost; ope
   const text = `${n}通の年賀状が届きました🎍 友だちの年賀状が元旦にまとめて届く「あけおめポスト」`
   const site = 'https://akeomepost.com'
   return (
-    <div className="share-card result-card">
+    <div className="send-card result-card">
       <h2>{n}通の年賀状が届きました！</h2>
       <p className="muted-light">{opened < n ? `のこり${n - opened}通。` : ''}届いた数を画像でシェアできます。年賀状の中身や名前は入りません。</p>
-      <div className="share-grid">
-        <button type="button" className="share-tile t-img" onClick={() => pic.share('result-square', 'square')} disabled={!!pic.busy}>
+      <div className="send-grid">
+        <button type="button" className="send-tile t-img" onClick={() => pic.share('result-square', 'square')} disabled={!!pic.busy}>
           <span className="sh-ic">{I.image}</span>シェア画像
         </button>
-        <button type="button" className="share-tile t-ig" onPointerEnter={() => pic.prepare('result-story')} onTouchStart={() => pic.prepare('result-story')} onClick={() => pic.share('result-story', 'story')} disabled={!!pic.busy}>
+        <button type="button" className="send-tile t-ig" onPointerEnter={() => pic.prepare('result-story')} onTouchStart={() => pic.prepare('result-story')} onClick={() => pic.share('result-story', 'story')} disabled={!!pic.busy}>
           <span className="sh-ic">{I.instagram}</span>ストーリー
         </button>
-        <a className="share-tile t-x" href={xHref(text, site)} target="_blank" rel="noopener" onClick={() => track('result_shared', { via: 'x' })}>
+        <button type="button" className="send-tile t-x" onClick={() => { track('result_shared', { via: 'x' }); openOut(xHref(text, site)) }}>
           <span className="sh-ic">{I.x}</span>X
-        </a>
-        <a className="share-tile t-line" href={lineHref(text, site)} target="_blank" rel="noopener" onClick={() => track('result_shared', { via: 'line' })}>
+        </button>
+        <button type="button" className="send-tile t-line" onClick={() => { track('result_shared', { via: 'line' }); openOut(lineHref(text, site)) }}>
           <span className="sh-ic">{I.line}</span>LINE
-        </a>
+        </button>
       </div>
-      {pic.busy && <p className="share-note">画像をつくっています…</p>}
+      {pic.busy && <p className="send-note">画像をつくっています…</p>}
       <button
         type="button"
-        className="btn-link share-copy-site"
+        className="btn-link send-copy-site"
         onClick={async () => {
           await copyText(`${text}\n${site}`)
           flash('コピーしました')

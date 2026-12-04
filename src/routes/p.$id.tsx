@@ -4,7 +4,7 @@ import { Twinkle, seo } from '../components/Chrome'
 import { Hagaki } from '../components/Hagaki'
 import { Sticker } from '../components/Sticker'
 import { CreateForm } from '../components/CreateForm'
-import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, useSharePic } from '../components/Share'
+import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, useSharePic } from '../components/Share'
 import {
   IN_APP_NAME, api, errorText, externalUrl, forgetOwned, forgetWritten, inAppBrowser, lastFrom, linkReply, owned, ownerKey, ownerUrl, postUrl,
   rememberOwned, rememberWritten, saveFrom, track, writerKey, type InApp,
@@ -227,7 +227,7 @@ function PostPage() {
         )}
 
         {post.isOwner && !unlocked && (
-          <div className="share-card">
+          <div className="send-card">
             <h2>リンクを送って、年賀状を集めよう</h2>
             <SharePanel post={post} who="owner" flash={flash} pic={pic} />
           </div>
@@ -296,15 +296,13 @@ function PostPage() {
         {/* Owner on a phone: sending the link stays in reach while looking over the cards. */}
         {post.isOwner && !unlocked && (
           <div className="cal-actions owner-bar">
-            <a
-              className="btn btn-line"
-              href={lineHref(inviteText(post), link)}
-              target="_blank"
-              rel="noopener"
-              onClick={() => track('link_shared', { from: 'owner_bar', via: 'line' })}
+            <button
+              type="button"
+              className="btn btn-green"
+              onClick={() => { track('link_shared', { from: 'owner_bar', via: 'line' }); openOut(lineHref(inviteText(post), link)) }}
             >
               <span className="sh-ic">{ShareIcon.line}</span>LINEで送る
-            </a>
+            </button>
             <button className="btn btn-gold" onClick={() => { pic.prepare('invite'); setModal({ kind: 'share' }) }}>
               ほかのSNS
             </button>
@@ -322,7 +320,7 @@ function PostPage() {
         {post.isOwner && !unlocked && <ReminderCard post={post} />}
         {post.isOwner && unlocked && <ResultShare post={post} opened={count - unopened.length} pic={pic} flash={flash} />}
         {post.isOwner && unlocked && !post.closed && Date.now() < matsuEnd(post.season) && (
-          <div className="share-card">
+          <div className="send-card">
             <h2>1月7日までは、まだ間に合います</h2>
             <p className="muted" style={{ color: 'rgba(255,255,255,0.78)' }}>松の内のあいだは年賀状。まだ書いていない友だちにもリンクを送ろう。届いた年賀状はすぐ開けられます。</p>
             <SharePanel post={post} who="owner" flash={flash} pic={pic} />
