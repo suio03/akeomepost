@@ -30,7 +30,7 @@ export const Route = createFileRoute('/p/$id')({
   head: () =>
     seo({
       title: 'あけおめポストに年賀状を届けよう',
-      description: 'ひとこと年賀状を書いて投函しよう。元旦0時まで封をしたまま届きます。登録不要・無料。',
+      description: 'ひとこと年賀状を書いて投函しよう。1月1日0時まで封をしたまま届きます。登録不要・無料。',
       path: '/p',
       noindex: true,
     }),
@@ -147,7 +147,7 @@ function PostPage() {
       return flash('まだ空いています。リンクを送って、年賀状を集めよう。')
     }
     if (l?.mine) return setModal({ kind: 'mine' })
-    if (l) return flash(`${l.from}さんの年賀状です。中身は${post.name}だけが読めます。`)
+    if (l) return flash(`${l.from}さんの年賀状です。中身はポストの持ち主だけが読めます。`)
     if (post.myLetter) return flash('このポストにはもう出しています。あなたの年賀状は書き直せます。')
     if (post.closed) return flash('このポストは受付を終了しました。')
     setModal({ kind: 'write' })
@@ -170,9 +170,9 @@ function PostPage() {
             {post.isOwner
               ? unlocked
                 ? '元旦になりました。届いた年賀状を1通ずつ開けてみよう。'
-                : '友だちの年賀状がここに届きます。元旦0時（日本時間）になったら、いっしょに開けられます。'
+                : '友だちの年賀状がここに届きます。1月1日0時（日本時間）になったら、いっしょに開けられます。'
               : post.myLetter
-                ? '年賀状は封をしたまま元旦まで届けられます。'
+                ? '年賀状は元旦まで封をしたまま届きます。'
                 : `ひとこと年賀状を書いて投函しよう。${post.season}年1月1日0時まで封をしたまま届きます。`}
           </p>
           <div className="stats">
@@ -195,7 +195,7 @@ function PostPage() {
           <div className="notice">
             <h2>年賀状を投函しました 💌</h2>
             <p className="muted">
-              {post.name}が{post.season}年1月1日に開けます。それまではいつでも書き直せます。
+              {post.season}年1月1日にポストの持ち主が開けます。それまではいつでも書き直せます。
             </p>
             <a href="#own" className="btn btn-red btn-small" onClick={() => track('cta_own_post', { from: 'after_letter' })}>
               自分のポストもつくる
@@ -507,7 +507,7 @@ function ReminderCard({ post }: { post: Post }) {
     <div className="remind-card">
       <Sticker s="hatsuhinode" className="remind-stk" decorative />
       <div className="remind-copy">
-        <h2>{added ? 'リマインダーを追加しました' : '元旦0時にお知らせ'}</h2>
+        <h2>{added ? 'リマインダーを追加しました' : '元日0時にお知らせ'}</h2>
         <p>
           {added
             ? '1月1日0時にカレンダーアプリがお知らせします。'
@@ -648,7 +648,7 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
       <form onSubmit={submit}>
         <h2>{mine ? '年賀状を書き直す' : `${post.name}に年賀状を書く`}</h2>
         <p className="muted">
-          {post.season}年1月1日0時まで封をしたまま届きます。中身を読めるのは{post.name}だけ。元旦までは何度でも書き直せます。
+          {post.season}年1月1日0時まで封をしたまま届きます。中身を読めるのはポストの持ち主だけ。元旦までは何度でも書き直せます。
         </p>
         <div className="field">
           <b>切手（スタンプ）を選ぶ</b>
@@ -667,7 +667,7 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
             value={body}
             maxLength={LIMITS.body}
             onChange={(e) => setBody(e.target.value)}
-            placeholder={'あけましておめでとう！\n去年はありがとう。今年もよろしくね。'}
+            placeholder={'あけましておめでとう！\n昨年はありがとう。今年もよろしくね。'}
             required
           />
           <div className="counter">{body.length}/{LIMITS.body}</div>
@@ -697,7 +697,7 @@ function MineModal({
       <div className="note-paper">{letter.body}</div>
       <p className="muted">差出人：{letter.from}</p>
       {letter.opened ? (
-        <p className="muted">{post.name}がもう開封しました。</p>
+        <p className="muted">ポストの持ち主がもう開封しました。</p>
       ) : (
         <div className="modal-actions" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <button className="btn btn-gold btn-small" onClick={onEdit}>
