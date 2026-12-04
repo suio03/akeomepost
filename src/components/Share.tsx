@@ -1,0 +1,311 @@
+// Sharing a post on the four places Japanese friends gather:
+//   LINE and X take a link with text (X also shows the link's preview card).
+//   Instagram and TikTok can't take a tappable link in a post, so they get a picture made on the spot with the post code
+//   printed on it (friends type it at /code); the link is copied too, for a story's Link sticker.
+// Pictures go out through the phone's share sheet when it accepts files; otherwise (desktop, or in-app browsers that
+// can't share or download) the picture opens on screen to save with a long press.
+import { useEffect, useRef, useState } from 'react'
+import { inAppBrowser, postUrl, track } from '../lib/client'
+import { formatCode } from '../lib/shared'
+import { makeSharePic, type PicInput, type PicKind } from '../lib/sharePic'
+
+export type SharePost = { id: string; name: string; theme: string; season: number; letters: Array<{ sticker: string }>; unlockAt: number }
+
+const coarse = () => matchMedia('(pointer: coarse)').matches
+const picInput = (p: SharePost): PicInput => ({ id: p.id, name: p.name, theme: p.theme, season: p.season, stickers: p.letters.map((l) => l.sticker) })
+export const inviteText = (p: SharePost) => `${p.name}に年賀状を届けてね📮 ひとこと書いて投函すると、元旦にいっしょに開けます`
+export const lineHref = (text: string, url: string) => `https://line.me/R/share?text=${encodeURIComponent(`${text}\n${url}`)}`
+export const xHref = (text: string, url: string) =>
+  `https://x.com/intent/post?${new URLSearchParams({ text, url, hashtags: 'あけおめポスト,年賀状' })}`
+
+export async function copyText(text: string) {
+  try {
+    // Some browsers leave the promise pending (unfocused page, a permission prompt): don't wait on it forever.
+    const ok = await Promise.race([
+      navigator.clipboard.writeText(text).then(() => true),
+      new Promise<false>((r) => window.setTimeout(() => r(false), 1200)),
+    ])
+    if (ok) return true
+    throw new Error('clipboard')
+  } catch {
+    // Older in-app browsers: copy through a hidden field.
+    const t = document.createElement('textarea')
+    t.value = text
+    t.setAttribute('readonly', '')
+    t.style.position = 'fixed'
+    t.style.opacity = '0'
+    document.body.appendChild(t)
+    t.select()
+    const ok = document.execCommand('copy')
+    t.remove()
+    return ok
+  }
+}
+
+/* ---------- icons (brand marks drawn simply, one per platform) ---------- */
+const I = {
+  line: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="currentColor" d="M12 2.5C6.2 2.5 1.5 6.3 1.5 11c0 4.2 3.7 7.7 8.8 8.4.3.1.8.2.9.5.1.3.1.7 0 1l-.1.9c0 .3-.2 1 .9.5s6-3.5 8.2-6.1c1.5-1.6 2.3-3.3 2.3-5.2C22.5 6.3 17.8 2.5 12 2.5Z" />
+      <path fill="#06c755" d="M6.3 13.4h2.1c.3 0 .5-.2.5-.5s-.2-.5-.5-.5H6.8V9c0-.3-.2-.5-.5-.5s-.5.2-.5.5v3.9c0 .3.2.5.5.5Zm3.4-.5V9c0-.3-.2-.5-.5-.5s-.5.2-.5.5v3.9c0 .3.2.5.5.5s.5-.2.5-.5Zm4.6 0V9c0-.3-.2-.5-.5-.5s-.5.2-.5.5v2.4l-2-2.7a.5.5 0 0 0-.9.3v3.9c0 .3.2.5.5.5s.5-.2.5-.5v-2.4l2 2.7c.1.1.2.2.4.2h.2c.2-.1.3-.3.3-.5Zm3.4-2.4c.3 0 .5-.2.5-.5s-.2-.5-.5-.5h-1.6V9h1.6c.3 0 .5-.2.5-.5s-.2-.5-.5-.5h-2.1c-.3 0-.5.2-.5.5v3.9c0 .3.2.5.5.5h2.1c.3 0 .5-.2.5-.5s-.2-.5-.5-.5h-1.6v-.9h1.6Z" />
+    </svg>
+  ),
+  x: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="currentColor" d="M18.9 1.2h3.7l-8 9.2L24 22.8h-7.4l-5.8-7.6-6.6 7.6H.5l8.6-9.8L0 1.2h7.6l5.2 6.9 6.1-6.9Zm-1.3 19.5h2L6.5 3.2H4.3l13.3 17.5Z" />
+    </svg>
+  ),
+  instagram: (
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2">
+      <rect x="3" y="3" width="18" height="18" rx="5.5" />
+      <circle cx="12" cy="12" r="4.2" />
+      <circle cx="17.4" cy="6.6" r="1.1" fill="currentColor" stroke="none" />
+    </svg>
+  ),
+  tiktok: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="currentColor" d="M12.5 0h3.9c.1 1.5.6 3.1 1.8 4.2 1.1 1.1 2.7 1.6 4.2 1.8V10c-1.4-.1-2.9-.4-4.2-1-.6-.3-1.1-.6-1.6-.9v8.7c-.1 1.4-.5 2.8-1.4 3.9-1.3 1.9-3.6 3.2-5.9 3.2-1.4.1-2.9-.3-4.1-1-2-1.2-3.4-3.4-3.6-5.7v-1.5c.2-1.9 1.1-3.7 2.6-5 1.7-1.4 4-2.1 6.2-1.7v4.4c-1-.3-2.2-.2-3 .4-.6.4-1.1 1-1.4 1.8-.2.5-.2 1.1-.1 1.6.2 1.6 1.8 3 3.5 2.9 1.1 0 2.2-.7 2.8-1.6.2-.3.4-.7.4-1.1.1-1.8.1-3.6.1-5.4V0Z" />
+    </svg>
+  ),
+  link: (
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" />
+      <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />
+    </svg>
+  ),
+  more: (
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 3v12M7 8l5-5 5 5" />
+      <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
+    </svg>
+  ),
+  image: (
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="3" width="18" height="18" rx="3" />
+      <circle cx="8.5" cy="8.5" r="1.8" />
+      <path d="m21 15-5-5L5 21" />
+    </svg>
+  ),
+}
+export const ShareIcon = I
+
+/* ---------- pictures ---------- */
+
+type Shown = { url: string; kind: PicKind; copied: boolean }
+
+/**
+ * Makes a picture ahead of the tap (a phone's share sheet only opens straight after a tap, not after a slow render),
+ * then on the tap shares it as a file, or shows it on screen.
+ */
+export function useSharePic(post: SharePost) {
+  const cache = useRef(new Map<string, Promise<Blob>>())
+  const [shown, setShown] = useState<Shown | null>(null)
+  const [busy, setBusy] = useState<PicKind | null>(null)
+  const key = (k: PicKind) => `${k}:${post.id}:${post.letters.length}:${post.theme}:${post.name}`
+  const get = (k: PicKind) => {
+    const id = key(k)
+    let p = cache.current.get(id)
+    if (!p) {
+      p = makeSharePic(k, picInput(post))
+      p.catch(() => cache.current.delete(id))
+      cache.current.set(id, p)
+    }
+    return p
+  }
+  const prepare = (k: PicKind) => void get(k).catch(() => {})
+
+  async function share(k: PicKind, via: string) {
+    // Story pictures carry the link to the clipboard too, for the Link sticker.
+    const pending = get(k)
+    setBusy(k)
+    const copied = k === 'invite' ? await copyText(postUrl(post.id)) : false
+    let blob: Blob
+    try {
+      blob = await pending
+    } catch {
+      setBusy(null)
+      return
+    }
+    setBusy(null)
+    const file = new File([blob], `akeomepost-${post.id}${k === 'result-square' ? '-sq' : ''}.png`, { type: 'image/png' })
+    if (coarse() && !inAppBrowser() && navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file] })
+        track('pic_shared', { kind: k, via })
+        return
+      } catch (e) {
+        if ((e as Error)?.name === 'AbortError') return
+      }
+    }
+    track('pic_shown', { kind: k, via })
+    setShown({ url: URL.createObjectURL(blob), kind: k, copied })
+  }
+  const close = () => {
+    if (shown) URL.revokeObjectURL(shown.url)
+    setShown(null)
+  }
+  return { share, prepare, busy, shown, close }
+}
+
+/** The picture on screen: save it with a long press on a phone, or download it on a computer. */
+export function PicViewer({ shown, post, onClose }: { shown: Shown; post: SharePost; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  const touch = coarse()
+  const story = shown.kind !== 'result-square'
+  return (
+    <div className="pic-back" onClick={(e) => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true" aria-label="シェア用の画像">
+      <div className="pic-box">
+        <img src={shown.url} alt={`${post.name}のシェア用画像`} className={story ? 'tall' : 'sq'} />
+        <div className="pic-copy">
+          <b>{touch ? '画像を長押しして保存' : '画像を保存して投稿しよう'}</b>
+          <p>
+            {shown.kind === 'invite'
+              ? `Instagram・TikTokのストーリーに投稿しよう。${shown.copied ? 'リンクもコピーしたので、リンクスタンプに貼れます。' : ''}リンクを押せない人は、コード ${formatCode(post.id)} を akeomepost.com/code で入力すれば開けます。`
+              : story
+                ? 'Instagram・TikTokのストーリーに投稿しよう。'
+                : 'X・LINE・Instagramの投稿に添えてどうぞ。'}
+          </p>
+          <div className="pic-actions">
+            <a className="btn btn-gold btn-small" href={shown.url} download={`akeomepost-${post.id}.png`} onClick={() => track('pic_saved', { kind: shown.kind })}>
+              画像を保存
+            </a>
+            <button className="btn btn-ghost btn-small" onClick={onClose}>
+              閉じる
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/* ---------- the share buttons ---------- */
+
+/**
+ * LINE first and biggest (where New Year's greetings are sent), then X, Instagram, TikTok, copy and the phone's own share sheet.
+ * `who` is 'owner' or 'friend'; friends get the same buttons without the story picture's sales pitch.
+ */
+export function SharePanel({
+  post, who, flash, pic, compact,
+}: { post: SharePost; who: 'owner' | 'friend'; flash: (t: string) => void; pic: ReturnType<typeof useSharePic>; compact?: boolean }) {
+  const link = postUrl(post.id)
+  const text = who === 'owner' ? inviteText(post) : `${post.name}に年賀状を届けよう📮 元旦にいっしょに開くポストです`
+  const [canNative, setCanNative] = useState(false)
+  useEffect(() => setCanNative(!!navigator.share && coarse()), [])
+  const from = who
+  const copy = async () => {
+    await copyText(link)
+    track('link_copied', { from })
+    flash(who === 'owner' ? 'リンクをコピーしました。グループに貼りつけよう！' : 'リンクをコピーしました')
+  }
+  return (
+    <div className={`share-panel${compact ? ' compact' : ''}`}>
+      <a className="btn btn-line share-line" href={lineHref(text, link)} target="_blank" rel="noopener" onClick={() => track('link_shared', { from, via: 'line' })}>
+        <span className="sh-ic">{I.line}</span>
+        LINEで送る
+      </a>
+      <div className="share-grid">
+        <a className="share-tile t-x" href={xHref(text, link)} target="_blank" rel="noopener" onClick={() => track('link_shared', { from, via: 'x' })}>
+          <span className="sh-ic">{I.x}</span>X
+        </a>
+        <button type="button" className="share-tile t-ig" onPointerEnter={() => pic.prepare('invite')} onTouchStart={() => pic.prepare('invite')} onClick={() => pic.share('invite', 'instagram')} disabled={pic.busy === 'invite'}>
+          <span className="sh-ic">{I.instagram}</span>Instagram
+        </button>
+        <button type="button" className="share-tile t-tt" onPointerEnter={() => pic.prepare('invite')} onTouchStart={() => pic.prepare('invite')} onClick={() => pic.share('invite', 'tiktok')} disabled={pic.busy === 'invite'}>
+          <span className="sh-ic">{I.tiktok}</span>TikTok
+        </button>
+        <button type="button" className="share-tile t-copy" onClick={copy}>
+          <span className="sh-ic">{I.link}</span>コピー
+        </button>
+        {canNative && (
+          <button
+            type="button"
+            className="share-tile t-more"
+            onClick={async () => {
+              try {
+                await navigator.share({ title: 'あけおめポスト', text, url: link })
+                track('link_shared', { from, via: 'native' })
+              } catch {}
+            }}
+          >
+            <span className="sh-ic">{I.more}</span>その他
+          </button>
+        )}
+      </div>
+      {pic.busy === 'invite' && <p className="share-note">画像をつくっています…</p>}
+      <p className="share-code">
+        <span>コード</span>
+        <b>{formatCode(post.id)}</b>
+        <small>リンクが押せないSNSでは akeomepost.com/code で入力</small>
+      </p>
+    </div>
+  )
+}
+
+/** A bottom sheet on phones, a card in the middle on computers. */
+export function Sheet({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  return (
+    <div className="modal-back" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal sheet" role="dialog" aria-modal="true" aria-label={title}>
+        <span className="sheet-grip" aria-hidden="true" />
+        <button className="x" onClick={onClose} aria-label="閉じる">
+          ×
+        </button>
+        <h2>{title}</h2>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/** After New Year's Day: share how many cards came, as a picture. */
+export function ResultShare({ post, opened, pic, flash }: { post: SharePost; opened: number; pic: ReturnType<typeof useSharePic>; flash: (t: string) => void }) {
+  const n = post.letters.length
+  useEffect(() => {
+    if (n > 0) pic.prepare('result-square')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [n])
+  if (n === 0) return null
+  const text = `${n}通の年賀状が届きました🎍 友だちの年賀状が元旦にいっしょに届く「あけおめポスト」`
+  const site = 'https://akeomepost.com'
+  return (
+    <div className="share-card result-card">
+      <h2>{n}通の年賀状が届きました！</h2>
+      <p className="muted-light">{opened < n ? `のこり${n - opened}通。` : ''}届いた数を画像でシェアできます。年賀状の中身や名前は入りません。</p>
+      <div className="share-grid">
+        <button type="button" className="share-tile t-img" onClick={() => pic.share('result-square', 'square')} disabled={!!pic.busy}>
+          <span className="sh-ic">{I.image}</span>シェア画像
+        </button>
+        <button type="button" className="share-tile t-ig" onPointerEnter={() => pic.prepare('result-story')} onTouchStart={() => pic.prepare('result-story')} onClick={() => pic.share('result-story', 'story')} disabled={!!pic.busy}>
+          <span className="sh-ic">{I.instagram}</span>ストーリー
+        </button>
+        <a className="share-tile t-x" href={xHref(text, site)} target="_blank" rel="noopener" onClick={() => track('result_shared', { via: 'x' })}>
+          <span className="sh-ic">{I.x}</span>X
+        </a>
+        <a className="share-tile t-line" href={lineHref(text, site)} target="_blank" rel="noopener" onClick={() => track('result_shared', { via: 'line' })}>
+          <span className="sh-ic">{I.line}</span>LINE
+        </a>
+      </div>
+      {pic.busy && <p className="share-note">画像をつくっています…</p>}
+      <button
+        type="button"
+        className="btn-link share-copy-site"
+        onClick={async () => {
+          await copyText(`${text}\n${site}`)
+          flash('コピーしました')
+        }}
+      >
+        文章をコピー
+      </button>
+    </div>
+  )
+}

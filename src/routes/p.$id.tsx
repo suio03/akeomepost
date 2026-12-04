@@ -4,9 +4,10 @@ import { Twinkle, seo } from '../components/Chrome'
 import { Hagaki } from '../components/Hagaki'
 import { Sticker } from '../components/Sticker'
 import { CreateForm } from '../components/CreateForm'
+import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, useSharePic } from '../components/Share'
 import {
-  api, errorText, forgetOwned, forgetWritten, lastFrom, ownerKey, ownerUrl, postUrl,
-  rememberOwned, rememberWritten, saveFrom, track, writerKey,
+  IN_APP_NAME, api, errorText, externalUrl, forgetOwned, forgetWritten, inAppBrowser, lastFrom, ownerKey, ownerUrl, postUrl,
+  rememberOwned, rememberWritten, saveFrom, track, writerKey, type InApp,
 } from '../lib/client'
 import { LIMITS, STICKERS, STICKER_ART, etoOf, isSticker } from '../lib/shared'
 
@@ -23,6 +24,7 @@ type Modal =
   | { kind: 'mine' }
   | { kind: 'open'; letter: Opened }
   | { kind: 'report' }
+  | { kind: 'share' }
   | null
 
 export const Route = createFileRoute('/p/$id')({
@@ -42,6 +44,9 @@ const PAINT = ['c1', 'c2', 'c3', 'c2', 'c1', 'c3']
 const SWING_MS = 950
 const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms))
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const NO_POST: Post = {
+  id: '', name: '', theme: 'frost', season: 0, closed: false, isOwner: false, unlockAt: 0, deleteAt: 0, now: 0, letters: [], myLetter: null,
+}
 
 function PostPage() {
   const { id } = Route.useParams()
@@ -53,7 +58,10 @@ function PostPage() {
   const [toast, setToast] = useState('')
   const [justWrote, setJustWrote] = useState(false)
   const [opening, setOpening] = useState<number | null>(null)
+  const [inApp, setInApp] = useState<InApp>(null)
   const [, tick] = useState(0)
+  const pic = useSharePic(post ?? NO_POST)
+  useEffect(() => setInApp(inAppBrowser()), [])
 
   const flash = useCallback((t: string) => {
     setToast(t)
@@ -182,14 +190,7 @@ function PostPage() {
           {!unlocked && <Countdown target={post.unlockAt} skew={skew} />}
         </div>
 
-        {post.isOwner && search.new && count === 0 && (
-          <div className="notice">
-            <h2>あけおめポストができました 📮</h2>
-            <p className="muted" style={{ margin: 0 }}>
-              リンクを友だちやグループに送ろう。年賀状がたくさん届くほど、元旦が楽しくなります。
-            </p>
-          </div>
-        )}
+        {post.isOwner && inApp && <InAppNotice app={inApp} id={post.id} flash={flash} />}
 
         {!post.isOwner && justWrote && (
           <div className="notice">
@@ -210,7 +211,24 @@ function PostPage() {
           </div>
         )}
 
-        {post.isOwner && !unlocked && <ShareCard post={post} link={link} flash={flash} />}
+        {post.isOwner && !unlocked && (
+          <div className="share-card">
+            <h2>リンクを送って、年賀状を集めよう</h2>
+            <SharePanel post={post} who="owner" flash={flash} pic={pic} />
+          </div>
+        )}
+
+        {post.isOwner && search.new && count === 0 && (
+          <div className="notice onboard">
+            <h2>ポストができました 📮</h2>
+            <p>
+              リンクを送ったら、<b>持ち主用リンク</b>も保存しておこう。別のスマホやLINEアプリの中で開くとき、これがないとポストを開けません。メモやLINEの「自分だけ」のトークに貼っておくと安心です。
+            </p>
+            <button type="button" className="btn btn-gold btn-small" onClick={() => copyOwner(post.id, flash)}>
+              持ち主用リンクをコピー
+            </button>
+          </div>
+        )}
 
         <Cabinet
           plaque={`${post.season}年 元旦`}
@@ -252,15 +270,26 @@ function PostPage() {
                 {post.myLetter.opened ? '自分の年賀状を見る' : '自分の年賀状を見る・直す'}
               </button>
             )}
-            <button
-              className="btn btn-ghost"
-              onClick={async () => {
-                const r = await shareLink(link, `${post.name}に年賀状を届けよう📮`)
-                track(r === 'copied' ? 'link_copied' : 'link_shared', { from: 'friend' })
-                if (r === 'copied') flash('リンクをコピーしました')
-              }}
+            <button className="btn btn-ghost" onClick={() => setModal({ kind: 'share' })}>
+              シェア
+            </button>
+          </div>
+        )}
+
+        {/* Owner on a phone: sending the link stays in reach while looking over the cards. */}
+        {post.isOwner && !unlocked && (
+          <div className="cal-actions owner-bar">
+            <a
+              className="btn btn-line"
+              href={lineHref(inviteText(post), link)}
+              target="_blank"
+              rel="noopener"
+              onClick={() => track('link_shared', { from: 'owner_bar', via: 'line' })}
             >
-              リンクを共有
+              <span className="sh-ic">{ShareIcon.line}</span>LINEで送る
+            </a>
+            <button className="btn btn-gold" onClick={() => { pic.prepare('invite'); setModal({ kind: 'share' }) }}>
+              ほかのSNS
             </button>
           </div>
         )}
@@ -274,7 +303,7 @@ function PostPage() {
         )}
 
         {post.isOwner && !unlocked && <ReminderCard post={post} />}
-        {post.isOwner && unlocked && <ShareCard post={post} link={link} flash={flash} />}
+        {post.isOwner && unlocked && <ResultShare post={post} opened={count - unopened.length} pic={pic} flash={flash} />}
         {post.isOwner && <OwnerTools post={post} flash={flash} reload={load} />}
 
         {!post.isOwner && (
@@ -333,6 +362,12 @@ function PostPage() {
         />
       )}
       {modal?.kind === 'report' && <ReportModal post={post} onClose={() => setModal(null)} flash={flash} />}
+      {modal?.kind === 'share' && (
+        <Sheet title={post.isOwner ? '友だちにリンクを送ろう' : 'このポストをシェア'} onClose={() => setModal(null)}>
+          <SharePanel post={post} who={post.isOwner ? 'owner' : 'friend'} flash={flash} pic={pic} />
+        </Sheet>
+      )}
+      {pic.shown && <PicViewer shown={pic.shown} post={post} onClose={pic.close} />}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   )
@@ -422,67 +457,6 @@ function EmptySlot({ plus, onClick }: { plus: boolean; onClick: () => void }) {
   )
 }
 
-async function shareLink(url: string, text: string): Promise<'shared' | 'copied'> {
-  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
-    try {
-      await navigator.share({ title: 'あけおめポスト', text, url })
-      return 'shared'
-    } catch {}
-  }
-  await navigator.clipboard?.writeText(url).catch(() => {})
-  return 'copied'
-}
-
-function ShareCard({ post, link, flash }: { post: Post; link: string; flash: (t: string) => void }) {
-  const text = `${post.name}に年賀状を届けてね！ひとこと書いて投函すると、元旦にいっしょに開けます📮`
-  return (
-    <div className="share-card">
-      <h2>リンクを友だちに送ろう</h2>
-      <div className="row">
-        <div className="url">{link.replace('https://', '')}</div>
-        <button
-          className="btn btn-gold btn-small"
-          onClick={() => {
-            navigator.clipboard?.writeText(link)
-            track('link_copied', { from: 'owner' })
-            flash('リンクをコピーしました。グループに貼りつけよう！')
-          }}
-        >
-          コピー
-        </button>
-        <a
-          className="btn btn-line btn-small"
-          href={`https://line.me/R/share?text=${encodeURIComponent(`${text}\n${link}`)}`}
-          target="_blank"
-          rel="noopener"
-          onClick={() => track('link_shared', { from: 'line' })}
-        >
-          LINEで送る
-        </a>
-        <a
-          className="btn btn-ghost btn-small"
-          href={`https://x.com/intent/post?${new URLSearchParams({ text, url: link })}`}
-          target="_blank"
-          rel="noopener"
-          onClick={() => track('link_shared', { from: 'x' })}
-        >
-          Xでポスト
-        </a>
-        <button
-          className="btn btn-ghost btn-small"
-          onClick={async () => {
-            const r = await shareLink(link, text)
-            track(r === 'copied' ? 'link_copied' : 'link_shared', { from: 'owner' })
-            if (r === 'copied') flash('リンクをコピーしました')
-          }}
-        >
-          その他
-        </button>
-      </div>
-    </div>
-  )
-}
-
 /** Owner: one reminder at 00:00 on New Year's Day in their own calendar app. */
 function ReminderCard({ post }: { post: Post }) {
   const [added, setAdded] = useState(false)
@@ -535,65 +509,97 @@ function ReminderCard({ post }: { post: Post }) {
   )
 }
 
+function copyOwner(id: string, flash: (t: string) => void) {
+  const k = ownerKey(id)
+  if (!k) return
+  copyText(ownerUrl(id, k)).then(() => flash('持ち主用リンクをコピーしました。人には送らないでね。'))
+  track('owner_link_copied')
+}
+
+/**
+ * Inside LINE, Instagram or TikTok the page has its own storage: the post is remembered only in that app.
+ * Ask the owner to keep the owner link, and from LINE offer to reopen it in the phone's browser.
+ */
+function InAppNotice({ app, id, flash }: { app: Exclude<InApp, null>; id: string; flash: (t: string) => void }) {
+  const k = ownerKey(id)
+  if (!k) return null
+  return (
+    <div className="notice inapp">
+      <h2>{IN_APP_NAME[app]}の中で開いています</h2>
+      <p>
+        このままだと、ポストは{IN_APP_NAME[app]}の中にだけ記憶されます。Safari・Chromeでも開けるように、持ち主用リンクを保存しておこう。
+      </p>
+      <div className="row">
+        {app === 'line' && (
+          <a className="btn btn-gold btn-small" href={externalUrl(ownerUrl(id, k))} onClick={() => track('open_external')}>
+            ブラウザで開く
+          </a>
+        )}
+        <button type="button" className="btn btn-ghost btn-small" onClick={() => copyOwner(id, flash)}>
+          持ち主用リンクをコピー
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function OwnerTools({ post, flash, reload }: { post: Post; flash: (t: string) => void; reload: () => void }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const k = ownerKey(post.id)!
   const del = new Date(post.deleteAt)
   return (
     <div className="owner-tools">
-      <h2>ポストの設定</h2>
+      <h2>持ち主用リンク</h2>
       <p>
-        <b>別のスマホやパソコンで開くには</b>、持ち主用リンクを保存してください。このリンクがあれば誰でも年賀状を開けてしまうので、
-        人には送らないでください。
+        <b>別のスマホやパソコン、LINEアプリの中で開くとき</b>に使います。このリンクがあれば誰でも年賀状を開けてしまうので、人には送らないでください。
       </p>
       <div className="row">
-        <button
-          className="btn btn-gold btn-small"
-          onClick={() => {
-            navigator.clipboard?.writeText(ownerUrl(post.id, k))
-            flash('持ち主用リンクをコピーしました。人には送らないでね。')
-          }}
-        >
+        <button className="btn btn-gold btn-small" onClick={() => copyOwner(post.id, flash)}>
           持ち主用リンクをコピー
         </button>
-        <button
-          className="btn btn-ghost btn-small"
-          onClick={async () => {
-            try {
-              await api(`/p/${post.id}/settings`, { body: { k, closed: !post.closed } })
-              flash(post.closed ? '受付を再開しました' : '受付を終了しました')
-              reload()
-            } catch (e) {
-              flash(errorText(e))
-            }
-          }}
-        >
-          {post.closed ? '受付を再開する' : '受付を終了する'}
-        </button>
-        {!confirmDelete ? (
-          <button className="btn btn-ghost btn-small" onClick={() => setConfirmDelete(true)}>
-            ポストを削除
-          </button>
-        ) : (
+      </div>
+      <details className="owner-more">
+        <summary>ポストの設定</summary>
+        <div className="row">
           <button
-            className="btn btn-red btn-small"
+            className="btn btn-ghost btn-small"
             onClick={async () => {
               try {
-                await api(`/p/${post.id}`, { method: 'DELETE', body: { k } })
-                forgetOwned(post.id)
-                window.location.href = '/my'
+                await api(`/p/${post.id}/settings`, { body: { k, closed: !post.closed } })
+                flash(post.closed ? '受付を再開しました' : '受付を終了しました')
+                reload()
               } catch (e) {
                 flash(errorText(e))
               }
             }}
           >
-            年賀状ごとすべて削除する
+            {post.closed ? '受付を再開する' : '受付を終了する'}
           </button>
-        )}
-      </div>
-      <p style={{ marginTop: 14, marginBottom: 0 }}>
-        年賀状は{del.getFullYear()}年{del.getMonth() + 1}月{del.getDate()}日ごろに自動で削除されます。残したい年賀状はスクリーンショットで保存してください。
-      </p>
+          {!confirmDelete ? (
+            <button className="btn btn-ghost btn-small" onClick={() => setConfirmDelete(true)}>
+              ポストを削除
+            </button>
+          ) : (
+            <button
+              className="btn btn-red btn-small"
+              onClick={async () => {
+                try {
+                  await api(`/p/${post.id}`, { method: 'DELETE', body: { k } })
+                  forgetOwned(post.id)
+                  window.location.href = '/my'
+                } catch (e) {
+                  flash(errorText(e))
+                }
+              }}
+            >
+              年賀状ごとすべて削除する
+            </button>
+          )}
+        </div>
+        <p style={{ marginTop: 14, marginBottom: 0 }}>
+          年賀状は{del.getFullYear()}年{del.getMonth() + 1}月{del.getDate()}日ごろに自動で削除されます。残したい年賀状はスクリーンショットで保存してください。
+        </p>
+      </details>
     </div>
   )
 }

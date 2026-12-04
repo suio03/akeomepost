@@ -113,3 +113,13 @@ export function cleanBody(s: unknown, max: number) {
     .join('\n')
     .slice(0, max)
 }
+
+/** A post's id doubles as its code for places where links can't be tapped (Instagram and TikTok pictures): `7RJC UGNZ`. */
+export const formatCode = (id: string) => `${id.slice(0, 4)} ${id.slice(4)}`.toUpperCase()
+/** A typed code or a pasted post link back to an id; null when it cannot be one. Full-width characters are folded first. */
+export function parseCode(input: string): string | null {
+  const s = input.normalize('NFKC').trim().toLowerCase()
+  const fromLink = s.match(/\/p\/([a-z0-9]{8})/)
+  const id = fromLink ? fromLink[1] : s.replace(/[\s\-_.・ー]/g, '')
+  return /^[abcdefghjkmnpqrstuvwxyz23456789]{8}$/.test(id) ? id : null
+}

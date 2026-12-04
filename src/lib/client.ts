@@ -107,3 +107,20 @@ export function track(event: string, props?: Record<string, string | number | bo
 
 export const postUrl = (id: string) => `${SITE_URL}/p/${id}`
 export const ownerUrl = (id: string, k: string) => `${SITE_URL}/p/${id}#k=${k}`
+
+/** The app whose built-in browser this page is open in, if any. Its storage is separate from Safari's or Chrome's. */
+export type InApp = 'line' | 'instagram' | 'facebook' | 'tiktok' | null
+export function inAppBrowser(): InApp {
+  const ua = navigator.userAgent
+  if (/\bLine\//i.test(ua)) return 'line'
+  if (/Instagram/i.test(ua)) return 'instagram'
+  if (/FBAN|FBAV|FB_IAB/i.test(ua)) return 'facebook'
+  if (/musical_ly|BytedanceWebview|TikTok/i.test(ua)) return 'tiktok'
+  return null
+}
+export const IN_APP_NAME: Record<Exclude<InApp, null>, string> = { line: 'LINE', instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok' }
+/** LINE opens a link in the phone's default browser when it carries openExternalBrowser=1. */
+export const externalUrl = (url: string) => {
+  const [base, hash] = url.split('#')
+  return `${base}${base.includes('?') ? '&' : '?'}openExternalBrowser=1${hash ? `#${hash}` : ''}`
+}

@@ -79,6 +79,7 @@ export function Footer() {
         </div>
         <nav>
           <Link to="/my">マイポスト</Link>
+          <Link to="/code">コードで開く</Link>
           <Link to="/privacy">プライバシー</Link>
           <Link to="/terms">利用規約</Link>
           <a href="mailto:contact@akeomepost.com">お問い合わせ</a>
