@@ -2,34 +2,36 @@ import { Link } from '@tanstack/react-router'
 import { useMemo } from 'react'
 import { Sticker } from './Sticker'
 
-/** The mark: a 年賀はがき with the rising sun over a wave, tilted like it is being dropped in. */
+/** The mark: the first sunrise over the sea on an indigo tile with a gold rim and a thick bottom edge, same as the favicon. */
 export function Logo() {
   return (
     <svg className="brand-mark" viewBox="0 0 120 120" aria-hidden="true">
       <defs>
-        <radialGradient id="lg-sun" cx=".42" cy=".34" r=".7">
-          <stop offset="0" stopColor="#ffc58f" />
-          <stop offset=".45" stopColor="#f0703f" />
+        <linearGradient id="lg-sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#2e4577" />
+          <stop offset="1" stopColor="#22355e" />
+        </linearGradient>
+        <radialGradient id="lg-sun" cx=".42" cy=".3" r=".75">
+          <stop offset="0" stopColor="#ffd0a0" />
+          <stop offset=".4" stopColor="#f58250" />
           <stop offset="1" stopColor="#c2421f" />
         </radialGradient>
-        <clipPath id="lg-card">
-          <rect x="30" y="14" width="60" height="88" rx="6" />
+        <clipPath id="lg-tile">
+          <rect x="8" y="6" width="104" height="100" rx="26" />
         </clipPath>
       </defs>
-      <g transform="rotate(-8 60 60)">
-        <rect x="30" y="20" width="60" height="88" rx="6" fill="#c9b893" />
-        <rect x="30" y="14" width="60" height="88" rx="6" fill="#fffdf8" />
-        <g clipPath="url(#lg-card)">
-          <circle cx="60" cy="64" r="17" fill="url(#lg-sun)" />
-          <rect x="30" y="64" width="60" height="40" fill="#22355e" />
-          <path d="M30 74 q7.5 -6 15 0 t15 0 t15 0 t15 0" fill="none" stroke="#4b67a6" strokeWidth="3" />
-          <path d="M30 86 q7.5 -6 15 0 t15 0 t15 0 t15 0" fill="none" stroke="#3b5288" strokeWidth="3" />
-        </g>
-        <rect x="68" y="22" width="15" height="18" rx="1.5" fill="none" stroke="#dd5530" strokeWidth="2" strokeDasharray="3 2" />
-        <rect x="38" y="24" width="5" height="7" fill="none" stroke="#dd5530" strokeWidth="1.6" />
-        <rect x="45" y="24" width="5" height="7" fill="none" stroke="#dd5530" strokeWidth="1.6" />
-        <rect x="52" y="24" width="5" height="7" fill="none" stroke="#dd5530" strokeWidth="1.6" />
+      <rect x="8" y="14" width="104" height="100" rx="26" fill="#0c1430" />
+      <rect x="8" y="6" width="104" height="100" rx="26" fill="url(#lg-sky)" />
+      <g clipPath="url(#lg-tile)">
+        <circle cx="60" cy="68" r="40" fill="#f58250" opacity=".22" />
+        <circle cx="60" cy="68" r="28" fill="url(#lg-sun)" />
+        <rect x="8" y="68" width="104" height="40" fill="#1a2848" />
+        <path d="M44 74h32M50 80h20M55 86h10" stroke="#f58250" strokeWidth="3.5" strokeLinecap="round" opacity=".75" />
+        <path d="M8 80 q13 -8 26 0 t26 0 t26 0 t26 0" fill="none" stroke="#4b67a6" strokeWidth="5" strokeLinecap="round" />
+        <path d="M8 95 q13 -8 26 0 t26 0 t26 0 t26 0" fill="none" stroke="#3b5288" strokeWidth="5" strokeLinecap="round" />
+        <path d="M22 14h76a14 14 0 0 1 14 14v2H8v-2a14 14 0 0 1 14-14z" fill="#fff" opacity=".12" />
       </g>
+      <rect x="11.5" y="9.5" width="97" height="93" rx="23" fill="none" stroke="#ebb84a" strokeWidth="3" />
     </svg>
   )
 }
