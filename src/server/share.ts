@@ -1,6 +1,7 @@
 import { isUnlocked } from '../lib/shared'
+import { ogPhase } from './ogImage'
 // Share-preview tags for /p/<id>: the post's own name and letter count in the title and description.
-// The image stays the site-wide /og.png (a per-post image would need a Japanese font in the Worker).
+// The image is the post's own picture (/p/<id>/og.png, see ogImage.ts); its URL names the letter count so link cards refresh.
 
 type Env = { DB: D1Database }
 
@@ -24,7 +25,11 @@ export async function withShareTags(res: Response, env: Env, id: string, origin:
       ? `いま${info.count}通の年賀状が届いています。ひとこと書いて投函すると、${info.season}年1月1日0時にポストの持ち主が開けます。登録不要・無料。`
       : `ひとこと年賀状を書いて投函しよう。${info.season}年1月1日0時まで封をしたまま届きます。登録不要・無料。`
   const url = `${origin}/p/${info.id}`
-  const content: Record<string, string> = { 'og:title': title, 'og:description': desc, 'og:url': url, description: desc }
+  const image = `${url}/og.png?n=${info.count}&t=${ogPhase(info.season)}`
+  const content: Record<string, string> = {
+    'og:title': title, 'og:description': desc, 'og:url': url, description: desc,
+    'og:image': image, 'og:image:alt': `${info.name}のあけおめポスト`,
+  }
   return new HTMLRewriter()
     .on('title', { element: (e) => { e.setInnerContent(title) } })
     .on('meta', {

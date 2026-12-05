@@ -2,9 +2,10 @@ import handler from '@tanstack/react-start/server-entry'
 import { cleanup, handleApi } from './server/api'
 import { withShareTags } from './server/share'
 import { reminderIcs } from './server/reminder'
+import { ogImage } from './server/ogImage'
 
 export default {
-  async fetch(request: Request, env: Env, _ctx: ExecutionContext) {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const url = new URL(request.url)
     if (url.hostname === 'www.akeomepost.com') {
       return Response.redirect(`https://akeomepost.com${url.pathname}${url.search}`, 301)
@@ -19,6 +20,8 @@ export default {
     }
     const ics = url.pathname.match(/^\/p\/([a-z0-9]+)\/reminder\.ics$/)
     if (ics && request.method === 'GET') return reminderIcs(env, ics[1], url)
+    const og = url.pathname.match(/^\/p\/([a-z0-9]+)\/og\.png$/)
+    if (og && (request.method === 'GET' || request.method === 'HEAD')) return ogImage(env, og[1], url, ctx)
     if (url.pathname.startsWith('/assets/')) return new Response('Not found', { status: 404 })
     if (request.method === 'GET' || request.method === 'HEAD') {
       const asset = await env.ASSETS.fetch(request)

@@ -17,6 +17,11 @@ export const inviteText = (p: SharePost) =>
   isUnlocked(p.season)
     ? `${p.name}に年賀状を届けてね📮 ${Date.now() < matsuEnd(p.season) ? '1月7日まで受付中。' : ''}ひとこと書いて投函してくれたら、すぐ開けます`
     : `${p.name}に年賀状を届けてね📮 ひとこと書いて投函してくれたら、元旦にまとめて開けます`
+/** For X, where most readers are online friends without each other's address: the "募集中" wording people know from question boxes, and the no-address point. */
+export const xInviteText = (p: SharePost) =>
+  isUnlocked(p.season)
+    ? `${p.name}のあけおめポスト、${Date.now() < matsuEnd(p.season) ? '1月7日まで' : 'まだ'}年賀状を受付中📮 住所も登録もいらないので、ひとこと書いてね`
+    : `${p.name}のあけおめポストで年賀状を募集中📮 住所も登録もいらないので、ひとこと書いてもらえたらうれしい。元旦にまとめて開けます`
 export const lineHref = (text: string, url: string) => `https://line.me/R/share?text=${encodeURIComponent(`${text}\n${url}`)}`
 /** Opens a share page from a plain button: content blockers hide links that point at line.me or x.com share pages. */
 export function openOut(url: string) {
@@ -218,7 +223,7 @@ export function SharePanel({
         LINEで送る
       </button>
       <div className="send-grid">
-        <button type="button" className="send-tile t-x" onClick={() => { track('link_shared', { from, via: 'x' }); openOut(xHref(text, link)) }}>
+        <button type="button" className="send-tile t-x" onClick={() => { track('link_shared', { from, via: 'x' }); openOut(xHref(who === 'owner' ? xInviteText(post) : text, link)) }}>
           <span className="sh-ic">{I.x}</span>X
         </button>
         <button type="button" className="send-tile t-ig" onPointerEnter={() => pic.prepare('invite')} onTouchStart={() => pic.prepare('invite')} onClick={() => pic.share('invite', 'instagram')} disabled={pic.busy === 'invite'}>
