@@ -157,7 +157,7 @@ export function seo({ title, description, path, noindex }: { title: string; desc
       { property: 'og:url', content: url },
       { property: 'og:site_name', content: 'あけおめポスト' },
       { property: 'og:locale', content: 'ja_JP' },
-      { property: 'og:image', content: 'https://akeomepost.com/og.png' },
+      { property: 'og:image', content: 'https://akeomepost.com/og.png?v=2' },
       { property: 'og:image:width', content: '1200' },
       { property: 'og:image:height', content: '630' },
       { property: 'og:image:alt', content: 'あけおめポスト：友だちの年賀状が集まって、元旦にまとめて開けるポスト' },
