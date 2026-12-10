@@ -99,7 +99,24 @@ export const ERRORS: Record<string, string> = {
   not_found: 'このポストは見つかりませんでした。削除された可能性があります。',
   server: 'エラーが起きました。もう一度お試しください。',
   forbidden: 'このポストは操作できません。',
+  image_too_big: '画像が大きすぎます。別の画像を選んでください。',
+  image_type: 'この画像は使えません。JPEG・PNG・WebP・HEIC の画像を選んでください。',
+  image_limit: '画像の送信が多すぎます。しばらくしてからお試しください。',
+  image_blocked: 'このネットワークからは画像を送れません。',
+  image_read: 'この画像は読み込めませんでした。別の画像を選んでください。',
+  bad_reason: '理由を選んでください。',
 }
+/** Attach (or replace) the picture on my letter in post `id`. Returns the new picture's version. */
+export async function uploadImage(id: string, file: Blob): Promise<string> {
+  const res = await fetch(`/api/p/${id}/letter/image?w=${writerKey()}`, { method: 'PUT', headers: { 'content-type': file.type }, body: file })
+  const data = (await res.json().catch(() => ({}))) as { image?: string; error?: string }
+  if (!res.ok || !data.image) throw new ApiError(data.error ?? 'server', res.status)
+  return data.image
+}
+/** Address of a letter's picture: `key` is the owner key (`k`) or my writer key (`w`). */
+export const imageUrl = (id: string, letter: number, v: string, key: { k: string } | { w: string }) =>
+  `/api/p/${id}/letters/${letter}/image?v=${v}&${'k' in key ? `k=${key.k}` : `w=${key.w}`}`
+
 export const errorText = (e: unknown) =>
   ERRORS[e instanceof ApiError ? e.code : 'server'] ?? ERRORS.server
 

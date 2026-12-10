@@ -1,16 +1,37 @@
 import {
-  LIMITS, clean, cleanBody, deleteAt, hasContactOrLink, isSticker, isTheme, isUnlocked, seasonFor, unlockAt,
+  LIMITS, clean, cleanBody, deleteAt, hasContactOrLink, isReportReason, isSticker, isTheme, isUnlocked, seasonFor, unlockAt,
 } from '../lib/shared'
+import { sniff, stripMetadata } from './image'
 
-type Env = { DB: D1Database; IP_SALT: string }
+type Env = { DB: D1Database; IP_SALT: string; IMAGES: R2Bucket }
 type Post = {
   id: string; owner_hash: string; name: string; theme: string; season: number
   closed: number; hidden: number; created_at: number
 }
 type Letter = {
   id: number; from_name: string; sticker: string; body: string; writer_hash: string; opened_at: number | null
-  reply_post: string | null
+  reply_post: string | null; image: string | null
 }
+
+/** The part of a picture's R2 key that changes with each upload, so its URL can be cached for good. */
+const imageVersion = (key: string | null) => (key ? key.slice(key.lastIndexOf('-') + 1) : null)
+
+/** Remove pictures from R2; at most 1000 keys per call. */
+async function dropImages(env: Env, keys: (string | null | undefined)[]) {
+  const list = keys.filter((x): x is string => !!x)
+  for (let i = 0; i < list.length; i += 1000) await env.IMAGES.delete(list.slice(i, i + 1000))
+}
+
+const imageResponse = (obj: R2ObjectBody) =>
+  new Response(obj.body, {
+    headers: {
+      'content-type': obj.httpMetadata?.contentType || 'application/octet-stream',
+      'cache-control': 'private, max-age=31536000, immutable',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'; sandbox",
+      'x-robots-tag': 'noindex',
+    },
+  })
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -36,12 +57,15 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   const ip = req.headers.get('cf-connecting-ip') || '0'
   const ipHash = (await sha(`${env.IP_SALT}:${ip}`)).slice(0, 24)
   let body: Record<string, unknown> = {}
+  // Picture uploads send the file itself as the body, with keys in the query string.
+  const raw = req.method === 'PUT'
   if (req.method !== 'GET') {
     // Writes only from our own pages.
     const origin = req.headers.get('origin')
     if (origin && new URL(origin).host !== url.host) return fail('origin', 403)
-    try { body = (await req.json()) as Record<string, unknown> } catch { body = {} }
+    if (!raw) try { body = (await req.json()) as Record<string, unknown> } catch { body = {} }
   }
+
 
   // POST /api/p — open a new post.
   if (path === '/p' && req.method === 'POST') {
@@ -64,13 +88,13 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   const [, id, rest = ''] = m
   const post = await env.DB.prepare('SELECT * FROM posts WHERE id = ?').bind(id).first<Post>()
   if (!post || post.hidden) return fail('not_found', 404)
-  const k = req.method === 'GET' ? url.searchParams.get('k') : body.k
-  const w = req.method === 'GET' ? url.searchParams.get('w') : body.w
+  const k = req.method === 'GET' || raw ? url.searchParams.get('k') : body.k
+  const w = req.method === 'GET' || raw ? url.searchParams.get('w') : body.w
   const isOwner = keyOk(k) && (await sha(k)) === post.owner_hash
   const writerHash = keyOk(w) ? await sha(`w:${w}`) : null
   const letters = async () =>
     (await env.DB.prepare(
-      `SELECT l.id, l.from_name, l.sticker, l.body, l.writer_hash, l.opened_at,
+      `SELECT l.id, l.from_name, l.sticker, l.body, l.writer_hash, l.opened_at, l.image,
         CASE WHEN p.hidden = 0 THEN l.reply_post END AS reply_post
        FROM letters l LEFT JOIN posts p ON p.id = l.reply_post WHERE l.post_id = ? ORDER BY l.id`)
       .bind(id).all<Letter>()).results
@@ -101,11 +125,17 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
         mine: l === mine,
         opened: !!l.opened_at,
         body: isOwner && l.opened_at ? l.body : null,
+        // Before New Year the owner only learns that a picture is inside; its address comes once the letter is opened.
+        hasImage: (isOwner || l === mine) && !!l.image,
+        image: (isOwner && l.opened_at) || l === mine ? imageVersion(l.image) : null,
         replyPost: isOwner ? l.reply_post : null,
         replied: isOwner && !!l.reply_post && replied.has(l.reply_post),
       })),
       myLetter: mine
-        ? { id: mine.id, from: mine.from_name, sticker: mine.sticker, body: mine.body, opened: !!mine.opened_at, replyPost: mine.reply_post }
+        ? {
+            id: mine.id, from: mine.from_name, sticker: mine.sticker, body: mine.body, opened: !!mine.opened_at,
+            replyPost: mine.reply_post, image: imageVersion(mine.image),
+          }
         : null,
     })
   }
@@ -142,6 +172,91 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     return json({ ok: true, id: r.meta.last_row_id })
   }
 
+  // PUT /api/p/:id/letter/image — the writer attaches one picture to their sealed letter (or replaces it).
+  if (rest === '/letter/image' && req.method === 'PUT') {
+    if (!writerHash) return fail('bad_writer')
+    const letter = await env.DB.prepare('SELECT id, opened_at, image FROM letters WHERE post_id = ? AND writer_hash = ?')
+      .bind(id, writerHash).first<{ id: number; opened_at: number | null; image: string | null }>()
+    if (!letter) return fail('not_found', 404)
+    if (letter.opened_at) return fail('already_opened', 409)
+    if (Number(req.headers.get('content-length') || 0) > LIMITS.imageBytes) return fail('image_too_big', 413)
+    const blocked = await env.DB.prepare('SELECT 1 FROM blocked WHERE ip_hash = ?').bind(ipHash).first()
+    if (blocked) return fail('image_blocked', 403)
+    const counts = await env.DB.prepare(
+      'SELECT SUM(created_at > ?) hour, COUNT(*) day FROM uploads WHERE ip_hash = ? AND created_at > ?',
+    ).bind(Date.now() - 3600_000, ipHash, dayAgo()).first<{ hour: number | null; day: number }>()
+    if ((counts?.hour ?? 0) >= LIMITS.imagesPerIpPerHour || (counts?.day ?? 0) >= LIMITS.imagesPerIpPerDay) {
+      return fail('image_limit', 429)
+    }
+    const bytes = new Uint8Array(await req.arrayBuffer())
+    if (bytes.length > LIMITS.imageBytes) return fail('image_too_big', 413)
+    const type = sniff(bytes)
+    if (!type) return fail('image_type')
+    const stripped = stripMetadata(bytes, type)
+    if (!stripped) return fail('image_type')
+    const key = `img/${id}/${letter.id}-${randomId(10)}`
+    await env.IMAGES.put(key, stripped, { httpMetadata: { contentType: type } })
+    const r = await env.DB.prepare('UPDATE letters SET image = ?, image_type = ?, updated_at = ? WHERE id = ? AND opened_at IS NULL')
+      .bind(key, type, Date.now(), letter.id).run()
+    await env.DB.prepare('INSERT INTO uploads (ip_hash, created_at) VALUES (?,?)').bind(ipHash, Date.now()).run()
+    if (!r.meta.changes) {
+      await env.IMAGES.delete(key)
+      return fail('already_opened', 409)
+    }
+    await dropImages(env, [letter.image])
+    return json({ ok: true, image: imageVersion(key) })
+  }
+
+  // DELETE /api/p/:id/letter/image — the writer takes the picture off their sealed letter.
+  if (rest === '/letter/image' && req.method === 'DELETE') {
+    if (!writerHash) return fail('bad_writer')
+    const letter = await env.DB.prepare('SELECT id, image FROM letters WHERE post_id = ? AND writer_hash = ? AND opened_at IS NULL')
+      .bind(id, writerHash).first<{ id: number; image: string | null }>()
+    if (!letter) return fail('cannot_delete', 409)
+    await env.DB.prepare('UPDATE letters SET image = NULL, image_type = NULL, updated_at = ? WHERE id = ?').bind(Date.now(), letter.id).run()
+    await dropImages(env, [letter.image])
+    return json({ ok: true })
+  }
+
+  // GET /api/p/:id/letters/:lid/image — the picture, for the owner once the letter is opened, or for its writer.
+  const img = rest.match(/^\/letters\/(\d{1,10})\/image$/)
+  if (img && req.method === 'GET') {
+    const l = await env.DB.prepare('SELECT image, writer_hash, opened_at FROM letters WHERE post_id = ? AND id = ?')
+      .bind(id, Number(img[1])).first<{ image: string | null; writer_hash: string; opened_at: number | null }>()
+    if (!l?.image) return fail('not_found', 404)
+    if (!((isOwner && l.opened_at) || (writerHash && l.writer_hash === writerHash))) return fail('forbidden', 403)
+    const obj = await env.IMAGES.get(l.image)
+    return obj ? imageResponse(obj) : fail('not_found', 404)
+  }
+
+  // POST /api/p/:id/letters/:lid/report — the owner reports a letter: it leaves the post, and a copy waits for review.
+  const rep = rest.match(/^\/letters\/(\d{1,10})\/report$/)
+  if (rep && req.method === 'POST') {
+    if (!isOwner) return fail('forbidden', 403)
+    if (!isReportReason(body.reason)) return fail('bad_reason')
+    const lid = Number(rep[1])
+    const l = await env.DB.prepare('SELECT id, from_name, body, image, image_type, ip_hash FROM letters WHERE post_id = ? AND id = ?')
+      .bind(id, lid).first<{ id: number; from_name: string; body: string; image: string | null; image_type: string | null; ip_hash: string }>()
+    if (!l) return fail('not_found', 404)
+    let evidence: string | null = null
+    if (l.image) {
+      const obj = await env.IMAGES.get(l.image)
+      if (obj) {
+        evidence = `reports/${id}-${l.id}-${randomId(10)}`
+        await env.IMAGES.put(evidence, await obj.arrayBuffer(), { httpMetadata: { contentType: l.image_type || 'application/octet-stream' } })
+      }
+    }
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO letter_reports (post_id, letter_id, from_name, body, image, image_type, writer_ip, reason, note, created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      ).bind(id, l.id, l.from_name, l.body, evidence, l.image_type, l.ip_hash, body.reason, clean(body.note, 300), Date.now()),
+      env.DB.prepare('DELETE FROM letters WHERE id = ?').bind(l.id),
+    ])
+    await dropImages(env, [l.image])
+    return json({ ok: true })
+  }
+
   // POST /api/p/:id/reply-post — a writer tells the owner about their own post, so the owner can write back.
   // Needs the writer's key for the letter here and the owner key of the post being shared.
   if (rest === '/reply-post' && req.method === 'POST') {
@@ -160,13 +275,17 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   if (del && req.method === 'DELETE') {
     const lid = Number(del[1])
     if (isOwner) {
-      await env.DB.prepare('DELETE FROM letters WHERE post_id = ? AND id = ?').bind(id, lid).run()
+      const gone = await env.DB.prepare('DELETE FROM letters WHERE post_id = ? AND id = ? RETURNING image').bind(id, lid).first<{ image: string | null }>()
+      await dropImages(env, [gone?.image])
       return json({ ok: true })
     }
     if (!writerHash) return fail('forbidden', 403)
-    const r = await env.DB.prepare('DELETE FROM letters WHERE post_id = ? AND id = ? AND writer_hash = ? AND opened_at IS NULL')
-      .bind(id, lid, writerHash).run()
-    return r.meta.changes ? json({ ok: true }) : fail('cannot_delete', 409)
+    const gone = await env.DB.prepare(
+      'DELETE FROM letters WHERE post_id = ? AND id = ? AND writer_hash = ? AND opened_at IS NULL RETURNING image',
+    ).bind(id, lid, writerHash).first<{ image: string | null }>()
+    if (!gone) return fail('cannot_delete', 409)
+    await dropImages(env, [gone.image])
+    return json({ ok: true })
   }
 
   // POST /api/p/:id/open — the owner opens one letter, from 00:00 on New Year's Day (Japan time).
@@ -177,10 +296,10 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     if (!Number.isInteger(lid)) return fail('bad_letter')
     await env.DB.prepare('UPDATE letters SET opened_at = ? WHERE post_id = ? AND id = ? AND opened_at IS NULL')
       .bind(Date.now(), id, lid).run()
-    const l = await env.DB.prepare('SELECT id, from_name, sticker, body FROM letters WHERE post_id = ? AND id = ?')
-      .bind(id, lid).first<{ id: number; from_name: string; sticker: string; body: string }>()
+    const l = await env.DB.prepare('SELECT id, from_name, sticker, body, image FROM letters WHERE post_id = ? AND id = ?')
+      .bind(id, lid).first<{ id: number; from_name: string; sticker: string; body: string; image: string | null }>()
     if (!l) return fail('not_found', 404)
-    return json({ letter: { id: l.id, from: l.from_name, sticker: l.sticker, body: l.body } })
+    return json({ letter: { id: l.id, from: l.from_name, sticker: l.sticker, body: l.body, image: imageVersion(l.image) } })
   }
 
   // POST /api/p/:id/settings — the owner stops or reopens new letters.
@@ -193,6 +312,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   // DELETE /api/p/:id — the owner deletes the post and every letter in it.
   if (rest === '' && req.method === 'DELETE') {
     if (!isOwner) return fail('forbidden', 403)
+    await dropPostImages(env, id)
     await env.DB.batch([
       env.DB.prepare('DELETE FROM letters WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM reports WHERE post_id = ?').bind(id),
@@ -227,11 +347,26 @@ export async function cleanup(env: Env) {
   const BATCH = 250
   const old = await env.DB.prepare('SELECT id FROM posts WHERE season <= ? LIMIT ?').bind(cutoff, BATCH).all<{ id: string }>()
   for (const { id } of old.results) {
+    await dropPostImages(env, id)
     await env.DB.batch([
       env.DB.prepare('DELETE FROM letters WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM reports WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM posts WHERE id = ?').bind(id),
     ])
   }
+  // Upload counts only matter for a day; reviewed reports are kept 90 days.
+  await env.DB.prepare('DELETE FROM uploads WHERE created_at < ?').bind(dayAgo()).run()
+  const stale = await env.DB.prepare('SELECT id, image FROM letter_reports WHERE created_at < ? LIMIT 500')
+    .bind(now - 90 * 86400_000).all<{ id: number; image: string | null }>()
+  if (stale.results.length) {
+    await dropImages(env, stale.results.map((r) => r.image))
+    await env.DB.prepare(`DELETE FROM letter_reports WHERE id IN (${stale.results.map(() => '?').join(',')})`)
+      .bind(...stale.results.map((r) => r.id)).run()
+  }
   return old.results.length
+}
+
+async function dropPostImages(env: Env, postId: string) {
+  const r = await env.DB.prepare('SELECT image FROM letters WHERE post_id = ? AND image IS NOT NULL').bind(postId).all<{ image: string }>()
+  await dropImages(env, r.results.map((x) => x.image))
 }

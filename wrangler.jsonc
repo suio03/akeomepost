@@ -15,6 +15,8 @@
   // Pages go through the Worker first (www → apex redirect, noindex headers); hashed bundles skip it.
   "assets": { "binding": "ASSETS", "html_handling": "drop-trailing-slash", "run_worker_first": ["/*", "!/assets/*"] },
   "observability": { "enabled": true },
+  // Pictures attached to letters. Private: served only through /api to the post's owner and the letter's writer.
+  "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "akeomepost-images" }],
   "d1_databases": [
     {
       "binding": "DB",

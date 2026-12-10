@@ -1,28 +1,33 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Twinkle, seo } from '../components/Chrome'
 import { Hagaki } from '../components/Hagaki'
 import { Sticker } from '../components/Sticker'
 import { CreateForm } from '../components/CreateForm'
 import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, useSharePic } from '../components/Share'
 import {
-  IN_APP_NAME, api, errorText, externalUrl, forgetOwned, forgetWritten, inAppBrowser, lastFrom, linkReply, owned, ownerKey, ownerUrl, postUrl,
-  rememberOwned, rememberWritten, saveFrom, track, writerKey, type InApp,
+  ERRORS, IN_APP_NAME, api, errorText, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
+  ownerUrl, postUrl, rememberOwned, rememberWritten, saveFrom, track, uploadImage, writerKey, type InApp,
 } from '../lib/client'
-import { LIMITS, STICKERS, STICKER_ART, etoOf, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
+import { LIMITS, REPORT_REASONS, STICKERS, STICKER_ART, etoOf, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
+import { prepareImage, type Prepared } from '../lib/compressImage'
+import { makeArtPic } from '../lib/sharePic'
 
 type Letter = {
   id: number; from: string; sticker: string; mine: boolean; opened: boolean; body: string | null
   /** Owner only: the writer's own post, if they shared it, and whether this browser already wrote back. */
   replyPost: string | null; replied: boolean
+  /** Owner and writer only: a picture is inside. `image` is its version, once the owner may see it. */
+  hasImage: boolean; image: string | null
 }
-type MyLetter = { id: number; from: string; sticker: string; body: string; opened: boolean; replyPost: string | null }
+type MyLetter = { id: number; from: string; sticker: string; body: string; opened: boolean; replyPost: string | null; image: string | null }
 type Post = {
   id: string; name: string; theme: string; season: number; closed: boolean; isOwner: boolean
   unlockAt: number; deleteAt: number; now: number
   letters: Letter[]; myLetter: MyLetter | null
 }
-type Opened = { id: number; from: string; sticker: string; body: string }
+type Opened = { id: number; from: string; sticker: string; body: string; image: string | null }
 type Modal =
   | { kind: 'write' }
   | { kind: 'mine' }
@@ -128,17 +133,22 @@ function PostPage() {
   const link = postUrl(post.id)
   const count = post.letters.length
   const unopened = post.letters.filter((l) => !l.opened)
+  const withPics = post.letters.filter((l) => l.hasImage).length
   const canWrite = !post.isOwner && !post.myLetter && !post.closed && count < LIMITS.lettersPerPost
 
   async function openLetter(l: Letter) {
     if (!post) return
     if (!unlocked) {
-      flash(`${post.season}年1月1日0時になったら開けられます。もう少しだけ待ってね。`)
+      flash(
+        l.hasImage
+          ? `${l.from}さんの年賀状には、絵が入っています。何の絵かは、${post.season}年1月1日0時のお楽しみ。`
+          : `${post.season}年1月1日0時になったら開けられます。もう少しだけ待ってね。`,
+      )
       return
     }
     if (opening !== null) return
     if (l.opened && l.body) {
-      setModal({ kind: 'open', letter: { id: l.id, from: l.from, sticker: l.sticker, body: l.body } })
+      setModal({ kind: 'open', letter: { id: l.id, from: l.from, sticker: l.sticker, body: l.body, image: l.image } })
       return
     }
     // The card swings open while the letter is fetched; the letter shows once both are done.
@@ -200,6 +210,7 @@ function PostPage() {
           <div className="stats">
             <span className="chip">{count}通 届いています</span>
             {post.isOwner && unlocked && count > 0 && <span className="chip">開封 {count - unopened.length}/{count}</span>}
+            {post.isOwner && withPics > 0 && <span className="chip chip-pic">{PICTURE}絵入り {withPics}通</span>}
           </div>
           {!unlocked && <Countdown target={post.unlockAt} skew={skew} />}
         </div>
@@ -392,6 +403,7 @@ function PostPage() {
           reply={post.letters.find((l) => l.id === modal.letter.id) ?? null}
           onNext={(l) => { setModal(null); openLetter(l) }}
           onClose={() => { setModal(null); load() }}
+          flash={flash}
         />
       )}
       {modal?.kind === 'report' && <ReportModal post={post} onClose={() => setModal(null)} flash={flash} />}
@@ -445,6 +457,15 @@ function Cabinet({ plaque, hint, children }: { plaque: string; hint: string; chi
   )
 }
 
+/** A framed picture: this letter has a picture inside. */
+const PICTURE = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <circle cx="9" cy="10" r="1.8" />
+    <path d="m21 16-5-5-9 9" />
+  </svg>
+)
+
 const PLUS = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true">
     <path d="M12 5v14M5 12h14" />
@@ -460,7 +481,7 @@ function Envelope({
   if (open) cls.push('open')
   else if (ready) cls.push('ready')
   if (l.mine) cls.push('mine')
-  const label = `${l.from}さんの年賀状${open ? '（開封済み）' : ready ? '（開封できます）' : '（封をしています）'}`
+  const label = `${l.from}さんの年賀状${l.hasImage ? '・絵入り' : ''}${open ? '（開封済み）' : ready ? '（開封できます）' : '（封をしています）'}`
   const tag = l.mine ? 'あなた' : ready && !opening ? '開けて！' : ''
   return (
     <button type="button" className={cls.join(' ')} onClick={onClick} aria-label={label}>
@@ -475,6 +496,7 @@ function Envelope({
       </span>
       {open && <span className="door-tag from">{l.from}</span>}
       {!open && tag && <span className="door-tag">{tag}</span>}
+      {!open && l.hasImage && <span className="door-pic">{PICTURE}</span>}
     </button>
   )
 }
@@ -771,25 +793,42 @@ function ModalFrame({ children, onClose, sticker }: { children: React.ReactNode;
   )
 }
 
+/** The picture on my letter while writing: the one already sent, a newly chosen one, or none. */
+type Pick = { kind: 'sent'; url: string } | { kind: 'new'; prep: Prepared; url: string } | null
+
+const mb = (n: number) => `${(n / 1_000_000).toFixed(n < 1_000_000 ? 2 : 1)}MB`
+const imageError = (e: unknown) => (e instanceof Error && ERRORS[e.message]) || errorText(e)
+
 function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void; onDone: (updated: boolean) => void }) {
   const mine = post.myLetter
   const [from, setFrom] = useState(mine?.from ?? lastFrom())
   const [sticker, setSticker] = useState<string>(mine && isSticker(mine.sticker) ? mine.sticker : STICKERS[0])
   const [body, setBody] = useState(mine?.body ?? '')
+  const [pick, setPick] = useState<Pick>(
+    mine?.image ? { kind: 'sent', url: imageUrl(post.id, mine.id, mine.image, { w: writerKey() }) } : null,
+  )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  useEffect(() => () => { if (pick?.kind === 'new') URL.revokeObjectURL(pick.url) }, [pick])
+
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setBusy(true)
     setError('')
+    let saved = false
     try {
       const r = await api<{ updated?: boolean }>(`/p/${post.id}/letter`, { body: { w: writerKey(), from, sticker, body } })
+      saved = true
+      if (pick?.kind === 'new') await uploadImage(post.id, pick.prep.blob)
+      else if (!pick && mine?.image) await api(`/p/${post.id}/letter/image`, { method: 'DELETE', body: { w: writerKey() } })
       saveFrom(from.trim())
       rememberWritten(post.id, post.name)
-      track(r.updated ? 'letter_edited' : 'letter_written', { sticker: STICKER_ART[sticker]?.file ?? 'other' })
+      track(r.updated ? 'letter_edited' : 'letter_written', { sticker: STICKER_ART[sticker]?.file ?? 'other', image: pick ? 1 : 0 })
       onDone(!!r.updated)
     } catch (err) {
-      setError(errorText(err))
+      // The words went in but the picture didn't: say so; sending again retries only what is missing.
+      if (saved) rememberWritten(post.id, post.name)
+      setError(saved ? `年賀状は投函しました。画像は届いていません：${imageError(err)}` : errorText(err))
       setBusy(false)
     }
   }
@@ -824,16 +863,74 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
           />
           <div className="counter">{body.length}/{LIMITS.body}</div>
         </label>
+        <ImageField pick={pick} setPick={setPick} disabled={busy} />
         <label className="field">
           差出人 <span className="hint">（はがきの表に出ます）</span>
           <input className="input" value={from} maxLength={LIMITS.from} onChange={(e) => setFrom(e.target.value)} placeholder="あなたの名前・ニックネーム" required />
         </label>
         <button className="btn btn-red" style={{ width: '100%' }} disabled={busy}>
-          {busy ? '投函しています…' : mine ? 'この内容で書き直す' : '投函する'}
+          {busy ? (pick?.kind === 'new' ? '画像といっしょに投函しています…' : '投函しています…') : mine ? 'この内容で書き直す' : '投函する'}
         </button>
         {error && <p className="error">{error}</p>}
       </form>
     </ModalFrame>
+  )
+}
+
+/** Optional: one picture or drawing. Shrunk in the browser before it is sent. */
+function ImageField({ pick, setPick, disabled }: { pick: Pick; setPick: (p: Pick) => void; disabled: boolean }) {
+  const input = useRef<HTMLInputElement>(null)
+  const [working, setWorking] = useState<number | null>(null)
+  const [error, setError] = useState('')
+  async function choose(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setError('')
+    setWorking(file.size)
+    try {
+      const prep = await prepareImage(file)
+      setPick({ kind: 'new', prep, url: URL.createObjectURL(prep.blob) })
+      track('image_chosen', { shrunk: prep.blob !== file ? 1 : 0 })
+    } catch (err) {
+      setError(imageError(err))
+    }
+    setWorking(null)
+  }
+  return (
+    <div className="field">
+      <b>
+        画像 <span className="hint">（任意・1枚まで）</span>
+      </b>
+      <input ref={input} type="file" accept="image/*" hidden onChange={choose} />
+      {pick ? (
+        <div className="img-pick">
+          <img src={pick.url} alt="添える画像" />
+          <div className="img-pick-side">
+            <span className="img-pick-size">
+              {pick.kind === 'new'
+                ? pick.prep.blob.size < pick.prep.before
+                  ? `${mb(pick.prep.before)} → ${mb(pick.prep.blob.size)}`
+                  : mb(pick.prep.blob.size)
+                : '送信ずみ'}
+            </span>
+            <button type="button" className="btn btn-ghost btn-small" disabled={disabled || working !== null} onClick={() => input.current?.click()}>
+              変更
+            </button>
+            <button type="button" className="btn-link" disabled={disabled} onClick={() => setPick(null)}>
+              削除
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" className="img-add" disabled={disabled || working !== null} onClick={() => input.current?.click()}>
+          {PICTURE}
+          {working !== null ? `画像を小さくしています…（${mb(working)}）` : '画像を追加'}
+        </button>
+      )}
+      <p className="hint img-note">描いたイラストや写真を1枚。大きい画像は自動で小さくなり、撮影場所などの情報は消してから届きます。</p>
+      {error && <p className="error">{error}</p>}
+    </div>
   )
 }
 
@@ -846,6 +943,9 @@ function MineModal({
     <ModalFrame onClose={onClose} sticker={letter.sticker}>
       <p className="modal-kicker">{post.name}へ</p>
       <h2>あなたの年賀状</h2>
+      {letter.image && (
+        <img className="letter-img" src={imageUrl(post.id, letter.id, letter.image, { w: writerKey() })} alt="添えた画像" />
+      )}
       <div className="note-paper">{letter.body}</div>
       <p className="muted">差出人：{letter.from}</p>
       {letter.opened ? (
@@ -882,15 +982,81 @@ function MineModal({
   )
 }
 
+const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
+
+/** Save a picture: the phone's share sheet (which has "画像を保存") when it takes files, else a download. */
+async function savePicture(blob: Blob, name: string) {
+  const file = new File([blob], `${name}.${EXT[blob.type] ?? 'png'}`, { type: blob.type })
+  if (matchMedia('(pointer: coarse)').matches && !inAppBrowser() && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] })
+      return true
+    } catch (e) {
+      if ((e as Error)?.name === 'AbortError') return true
+    }
+  }
+  if (inAppBrowser()) return false
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = file.name
+  a.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000)
+  return true
+}
+
 function OpenModal({
-  post, letter, next, reply, onNext, onClose,
-}: { post: Post; letter: Opened; next: Letter | null; reply: Letter | null; onNext: (l: Letter) => void; onClose: () => void }) {
+  post, letter, next, reply, onNext, onClose, flash,
+}: {
+  post: Post; letter: Opened; next: Letter | null; reply: Letter | null; onNext: (l: Letter) => void; onClose: () => void
+  flash: (t: string) => void
+}) {
   const [confirmDel, setConfirmDel] = useState(false)
+  const [reporting, setReporting] = useState(false)
+  const [shown, setShown] = useState<{ url: string; credit: boolean } | null>(null)
+  const [busy, setBusy] = useState(false)
   const k = ownerKey(post.id)!
+  const src = letter.image ? imageUrl(post.id, letter.id, letter.image, { k }) : null
+  const blob = useRef<Promise<Blob> | null>(null)
+  const picture = () => (blob.current ??= fetch(src!).then((r) => (r.ok ? r.blob() : Promise.reject(new Error('server')))))
+  useEffect(() => () => { if (shown) URL.revokeObjectURL(shown.url) }, [shown])
+
+  async function save(credit: boolean) {
+    setBusy(true)
+    try {
+      const art = await picture()
+      const out = credit ? await makeArtPic(art, letter.from, post.season, post.theme) : art
+      track(credit ? 'art_pic_made' : 'image_saved')
+      // Credit pictures always open on screen first, so the owner sees the name on it before posting.
+      if (credit || !(await savePicture(out, `akeomepost-${letter.from}`))) setShown({ url: URL.createObjectURL(out), credit })
+    } catch {
+      flash(ERRORS.server)
+    }
+    setBusy(false)
+  }
+
+  if (reporting) {
+    return <LetterReport post={post} letter={letter} onBack={() => setReporting(false)} onDone={() => { onClose(); flash('報告しました。この年賀状はポストから消えました。') }} />
+  }
   return (
     <ModalFrame onClose={onClose} sticker={letter.sticker}>
       <p className="modal-kicker">謹賀新年</p>
       <h2>{letter.from}さんから</h2>
+      {src && (
+        <>
+          <a href={src} target="_blank" rel="noopener" className="letter-img-link" aria-label="画像を大きく表示">
+            <img className="letter-img" src={src} alt={`${letter.from}さんからの画像`} />
+          </a>
+          <div className="img-actions">
+            <button type="button" className="btn btn-gold btn-small" disabled={busy} onClick={() => save(false)}>
+              画像を保存
+            </button>
+            <button type="button" className="btn btn-ghost btn-small" disabled={busy} onClick={() => save(true)}>
+              名前入りで見せる
+            </button>
+          </div>
+        </>
+      )}
       <div className="note-paper">{letter.body}</div>
       {reply?.replyPost && !reply.replied && (
         <Link
@@ -928,7 +1094,80 @@ function OpenModal({
             本当に削除する
           </button>
         )}
+        <button className="btn-link" onClick={() => setReporting(true)}>
+          報告する
+        </button>
       </div>
+      {shown &&
+        createPortal(
+        <div className="pic-back" onClick={(e) => e.target === e.currentTarget && setShown(null)} role="dialog" aria-modal="true" aria-label="画像">
+          <div className="pic-box">
+            <img src={shown.url} alt={`${letter.from}さんの画像`} className="art" />
+            <div className="pic-copy">
+              <b>{matchMedia('(pointer: coarse)').matches ? '画像を長押しして保存' : '画像を保存'}</b>
+              <p>
+                {shown.credit
+                  ? '描いた人の名前が入ります。X・インスタに載せるときは、ひとこと添えて描いた人にも知らせよう。年賀状のメッセージは入りません。'
+                  : 'この画像は、あなたのポストにだけ届いたものです。'}
+              </p>
+              <div className="pic-actions">
+                <a className="btn btn-gold btn-small" href={shown.url} download={`akeomepost-${letter.from}.png`}>
+                  画像を保存
+                </a>
+                <button className="btn btn-ghost btn-small" onClick={() => setShown(null)}>
+                  閉じる
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>,
+          document.body,
+        )}
+    </ModalFrame>
+  )
+}
+
+/** Owner: report a letter. It leaves the post right away; a copy goes to the operator for review. */
+function LetterReport({ post, letter, onBack, onDone }: { post: Post; letter: Opened; onBack: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState<string>('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function send() {
+    setBusy(true)
+    setError('')
+    try {
+      await api(`/p/${post.id}/letters/${letter.id}/report`, { body: { k: ownerKey(post.id), reason, note } })
+      track('letter_reported', { reason })
+      onDone()
+    } catch (e) {
+      setError(errorText(e))
+      setBusy(false)
+    }
+  }
+  return (
+    <ModalFrame onClose={onBack}>
+      <h2>{letter.from}さんの年賀状を報告</h2>
+      <p className="muted">報告すると、この年賀状はあなたのポストから消えます。内容は運営が確認し、必要なら書いた人が画像を送れないようにします。</p>
+      <fieldset className="report-reasons">
+        <legend>どんな問題ですか？</legend>
+        {REPORT_REASONS.map(([id, label]) => (
+          <label key={id} className={reason === id ? 'on' : ''}>
+            <input type="radio" name="reason" checked={reason === id} onChange={() => setReason(id)} />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+      <textarea className="input" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} placeholder="くわしく（任意）" />
+      <div className="modal-actions" style={{ display: 'flex', gap: 14, alignItems: 'center', marginTop: 12, flexWrap: 'wrap' }}>
+        <button className="btn btn-red btn-small" disabled={!reason || busy} onClick={send}>
+          報告して削除する
+        </button>
+        <button className="btn-link" onClick={onBack}>
+          やめる
+        </button>
+      </div>
+      {error && <p className="error">{error}</p>}
     </ModalFrame>
   )
 }

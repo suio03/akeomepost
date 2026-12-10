@@ -63,7 +63,22 @@ export const LIMITS = {
   lettersPerPost: 200,
   postsPerIpPerDay: 12,
   lettersPerIpPerDay: 40,
+  /** One picture per letter, at most this big after the browser shrinks it. */
+  imageBytes: 3_000_000,
+  imageEdge: 2560,
+  imagesPerIpPerHour: 10,
+  imagesPerIpPerDay: 30,
 }
+
+/** Why an owner reports a letter. */
+export const REPORT_REASONS = [
+  ['sexual', '性的・暴力的な画像'],
+  ['rights', '自分や他人の写真が無断で使われている'],
+  ['harass', '嫌がらせ・悪口'],
+  ['spam', '宣伝・迷惑'],
+  ['other', 'その他'],
+] as const
+export const isReportReason = (r: unknown): r is (typeof REPORT_REASONS)[number][0] => REPORT_REASONS.some(([id]) => id === r)
 
 const JST = 9 * 3600_000
 

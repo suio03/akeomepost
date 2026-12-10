@@ -382,3 +382,76 @@ export async function makeSharePic(kind: PicKind, p: PicInput): Promise<Blob> {
   }
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('canvas'))), 'image/png'))
 }
+
+/**
+ * 1080×1350 (4:5, fits an X or Instagram post): a friend's New Year picture with their name on it, so it can be shown
+ * with credit to whoever drew it. The letter's words stay out.
+ */
+export async function makeArtPic(art: Blob, from: string, season: number, theme: string): Promise<Blob> {
+  const L = LOOKS[theme] ?? LOOKS.frost
+  const W = 1080
+  const H = 1350
+  const canvas = document.createElement('canvas')
+  canvas.width = W
+  canvas.height = H
+  const ctx = canvas.getContext('2d')!
+  const text = `${from}${season}謹賀新年絵さんから、お年賀イラストが届きましたあけおめポストakeomepost.com・`
+  await Promise.all([document.fonts?.load(f(900, 40), text), document.fonts?.load(f(700, 40), text)]).catch(() => {})
+  const [bmp, logo] = await Promise.all([createImageBitmap(art), loadImage('/favicon.svg')])
+
+  backdrop(ctx, L, W, H)
+  ctx.textAlign = 'center'
+  ctx.fillStyle = L.accent
+  ctx.font = f(900, 34)
+  ctx.letterSpacing = '8px'
+  ctx.fillText(`${season} 謹賀新年`, W / 2, 92)
+  ctx.letterSpacing = '0px'
+
+  // The picture on a slightly tilted white card, with the artist's name under it.
+  const maxW = W - 180
+  const maxH = 820
+  const s = Math.min(maxW / bmp.width, maxH / bmp.height)
+  const iw = Math.round(bmp.width * s)
+  const ih = Math.round(bmp.height * s)
+  const pad = 24
+  const credit = 84
+  const cw = iw + pad * 2
+  const chh = ih + pad + credit
+  const top = 140 + (maxH - ih) / 2
+  ctx.save()
+  ctx.translate(W / 2, top + chh / 2)
+  ctx.rotate(-0.018)
+  ctx.translate(-cw / 2, -chh / 2)
+  ctx.save()
+  ctx.shadowColor = 'rgba(0,0,0,0.45)'
+  ctx.shadowBlur = 40
+  ctx.shadowOffsetY = 18
+  ctx.fillStyle = '#cdbb98'
+  rr(ctx, 0, 12, cw, chh, 18)
+  ctx.fill()
+  ctx.restore()
+  ctx.fillStyle = '#fffdf8'
+  rr(ctx, 0, 0, cw, chh, 18)
+  ctx.fill()
+  ctx.drawImage(bmp, pad, pad, iw, ih)
+  ctx.textAlign = 'right'
+  const nameSize = fit(ctx, from, cw - pad * 2 - 60, 46)
+  ctx.font = f(900, nameSize)
+  ctx.fillStyle = '#1f2433'
+  ctx.fillText(from, cw - pad - 6, ih + pad + 58)
+  const nw = ctx.measureText(from).width
+  ctx.font = f(700, 30)
+  ctx.fillStyle = '#595e6e'
+  ctx.fillText('絵', cw - pad - 6 - nw - 14, ih + pad + 58)
+  ctx.restore()
+  bmp.close()
+
+  ctx.textAlign = 'center'
+  const y = 140 + maxH + pad + credit + 70
+  ctx.font = f(900, fit(ctx, `${from}さんから、`, W - 160, 52))
+  shadowText(ctx, `${from}さんから、`, W / 2, y)
+  ctx.font = f(900, 52)
+  shadowText(ctx, 'お年賀イラストが届きました', W / 2, y + 66, L.accent)
+  brand(ctx, logo, W / 2, H - 40, 30)
+  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('canvas'))), 'image/png'))
+}
