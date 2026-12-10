@@ -5,7 +5,7 @@
 // Pictures go out through the phone's share sheet when it accepts files; otherwise (desktop, or in-app browsers that
 // can't share or download) the picture opens on screen to save with a long press.
 import { useEffect, useRef, useState } from 'react'
-import { inAppBrowser, postUrl, track } from '../lib/client'
+import { inAppBrowser, shareUrl, track } from '../lib/client'
 import { formatCode, isUnlocked, matsuEnd } from '../lib/shared'
 import { makeSharePic, type PicInput, type PicKind } from '../lib/sharePic'
 
@@ -128,11 +128,11 @@ export function useSharePic(post: SharePost) {
   }
   const prepare = (k: PicKind) => void get(k).catch(() => {})
 
-  async function share(k: PicKind, via: string) {
+  async function share(k: PicKind, via: string, who?: string) {
     // Story pictures carry the link to the clipboard too, for the Link sticker.
     const pending = get(k)
     setBusy(k)
-    const copied = k === 'invite' ? await copyText(postUrl(post.id)) : false
+    const copied = k === 'invite' ? await copyText(shareUrl(post.id, via, who)) : false
     let blob: Blob
     try {
       blob = await pending
@@ -206,30 +206,30 @@ export function PicViewer({ shown, post, onClose }: { shown: Shown; post: ShareP
 export function SharePanel({
   post, who, flash, pic, compact,
 }: { post: SharePost; who: 'owner' | 'friend'; flash: (t: string) => void; pic: ReturnType<typeof useSharePic>; compact?: boolean }) {
-  const link = postUrl(post.id)
+  const link = (via: string) => shareUrl(post.id, via, who)
   const text = who === 'owner' ? inviteText(post) : isUnlocked(post.season) ? `${post.name}に年賀状を届けよう📮 元旦を過ぎても、まだ間に合います` : `${post.name}に年賀状を届けよう📮 元旦まで封をしたまま届くポストです`
   const [canNative, setCanNative] = useState(false)
   useEffect(() => setCanNative(!!navigator.share && coarse()), [])
   const from = who
   const copy = async () => {
-    await copyText(link)
+    await copyText(link('copy'))
     track('link_copied', { from })
     flash(who === 'owner' ? 'リンクをコピーしました。グループに貼りつけよう！' : 'リンクをコピーしました')
   }
   return (
     <div className={`send-panel${compact ? ' compact' : ''}`}>
-      <button type="button" className="btn btn-green send-line" onClick={() => { track('link_shared', { from, via: 'line' }); openOut(lineHref(text, link)) }}>
+      <button type="button" className="btn btn-green send-line" onClick={() => { track('link_shared', { from, via: 'line' }); openOut(lineHref(text, link('line'))) }}>
         <span className="sh-ic">{I.line}</span>
         LINEで送る
       </button>
       <div className="send-grid">
-        <button type="button" className="send-tile t-x" onClick={() => { track('link_shared', { from, via: 'x' }); openOut(xHref(who === 'owner' ? xInviteText(post) : text, link)) }}>
+        <button type="button" className="send-tile t-x" onClick={() => { track('link_shared', { from, via: 'x' }); openOut(xHref(who === 'owner' ? xInviteText(post) : text, link('x'))) }}>
           <span className="sh-ic">{I.x}</span>X
         </button>
-        <button type="button" className="send-tile t-ig" onPointerEnter={() => pic.prepare('invite')} onTouchStart={() => pic.prepare('invite')} onClick={() => pic.share('invite', 'instagram')} disabled={pic.busy === 'invite'}>
+        <button type="button" className="send-tile t-ig" onPointerEnter={() => pic.prepare('invite')} onTouchStart={() => pic.prepare('invite')} onClick={() => pic.share('invite', 'instagram', who)} disabled={pic.busy === 'invite'}>
           <span className="sh-ic">{I.instagram}</span>Instagram
         </button>
-        <button type="button" className="send-tile t-tt" onPointerEnter={() => pic.prepare('invite')} onTouchStart={() => pic.prepare('invite')} onClick={() => pic.share('invite', 'tiktok')} disabled={pic.busy === 'invite'}>
+        <button type="button" className="send-tile t-tt" onPointerEnter={() => pic.prepare('invite')} onTouchStart={() => pic.prepare('invite')} onClick={() => pic.share('invite', 'tiktok', who)} disabled={pic.busy === 'invite'}>
           <span className="sh-ic">{I.tiktok}</span>TikTok
         </button>
         <button type="button" className="send-tile t-copy" onClick={copy}>
@@ -241,7 +241,7 @@ export function SharePanel({
             className="send-tile t-more"
             onClick={async () => {
               try {
-                await navigator.share({ title: 'あけおめポスト', text, url: link })
+                await navigator.share({ title: 'あけおめポスト', text, url: link('sheet') })
                 track('link_shared', { from, via: 'native' })
               } catch {}
             }}

@@ -8,7 +8,7 @@ import { CreateForm } from '../components/CreateForm'
 import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, useSharePic } from '../components/Share'
 import {
   ERRORS, IN_APP_NAME, api, errorText, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
-  ownerUrl, postUrl, rememberOwned, rememberWritten, saveFrom, track, uploadImage, writerKey, type InApp,
+  ownerUrl, postUrl, rememberOwned, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, type InApp,
 } from '../lib/client'
 import { LIMITS, REPORT_REASONS, STICKERS, STICKER_ART, etoOf, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
 import { prepareImage, type Prepared } from '../lib/compressImage'
@@ -130,7 +130,6 @@ function PostPage() {
   }
   if (!post) return <div className="cal-page"><div className="loading">ポストを開けています…</div></div>
 
-  const link = postUrl(post.id)
   const count = post.letters.length
   const unopened = post.letters.filter((l) => !l.opened)
   const withPics = post.letters.filter((l) => l.hasImage).length
@@ -311,7 +310,7 @@ function PostPage() {
             <button
               type="button"
               className="btn btn-green"
-              onClick={() => { track('link_shared', { from: 'owner_bar', via: 'line' }); openOut(lineHref(inviteText(post), link)) }}
+              onClick={() => { track('link_shared', { from: 'owner_bar', via: 'line' }); openOut(lineHref(inviteText(post), shareUrl(post.id, 'line', 'owner'))) }}
             >
               <span className="sh-ic">{ShareIcon.line}</span>LINEで送る
             </button>

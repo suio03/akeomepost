@@ -132,6 +132,12 @@ export function track(event: string, props?: Record<string, string | number | bo
 }
 
 export const postUrl = (id: string) => `${SITE_URL}/p/${id}`
+/**
+ * The post link as sent from a share button. In-app browsers (LINE above all) send no referrer, so without the tag every
+ * such visit lands in Plausible as Direct. `via` names the place (line, x, instagram, tiktok, copy, sheet); `who` the sender.
+ */
+export const shareUrl = (id: string, via: string, who?: string) =>
+  `${postUrl(id)}?${new URLSearchParams({ utm_source: via, utm_medium: 'share', ...(who ? { utm_content: who } : {}) })}`
 export const ownerUrl = (id: string, k: string) => `${SITE_URL}/p/${id}#k=${k}`
 
 /** The app whose built-in browser this page is open in, if any. Its storage is separate from Safari's or Chrome's. */
