@@ -22,6 +22,8 @@ export const xInviteText = (p: SharePost) =>
   isUnlocked(p.season)
     ? `${p.name}のあけおめポスト、${Date.now() < matsuEnd(p.season) ? '1月7日まで' : 'まだ'}年賀状を受付中📮 住所も登録もいらないので、ひとこと書いてね`
     : `${p.name}のあけおめポストで年賀状を募集中📮 住所も登録もいらないので、ひとこと書いてもらえたらうれしい。元旦にまとめて開けます`
+/** How many letters the post held when its link was sent, in the steps of the owner's goals (for the `letters` event property). */
+export const lettersStep = (n: number) => (n === 0 ? '0' : n < 5 ? '1-4' : n < 10 ? '5-9' : n < 20 ? '10-19' : '20+')
 export const lineHref = (text: string, url: string) => `https://line.me/R/share?text=${encodeURIComponent(`${text}\n${url}`)}`
 /** Opens a share page from a plain button: content blockers hide links that point at line.me or x.com share pages. */
 export function openOut(url: string) {
@@ -212,19 +214,20 @@ export function SharePanel({
   const [canNative, setCanNative] = useState(false)
   useEffect(() => setCanNative(!!navigator.share && coarse()), [])
   const from = who
+  const letters = lettersStep(post.letters.length)
   const copy = async () => {
     await copyText(link('copy'))
-    track('link_copied', { from })
+    track('link_copied', { from, letters })
     flash(who === 'owner' ? 'リンクをコピーしました。グループに貼りつけよう！' : 'リンクをコピーしました')
   }
   return (
     <div className={`send-panel${compact ? ' compact' : ''}`}>
-      <button type="button" className="btn btn-green send-line" onClick={() => { track('link_shared', { from, via: 'line' }); openOut(lineHref(text, link('line'))) }}>
+      <button type="button" className="btn btn-green send-line" onClick={() => { track('link_shared', { from, via: 'line', letters }); openOut(lineHref(text, link('line'))) }}>
         <span className="sh-ic">{I.line}</span>
         {group ? 'LINEのグループに送る' : 'LINEで送る'}
       </button>
       <div className="send-grid">
-        <button type="button" className="send-tile t-x" onClick={() => { track('link_shared', { from, via: 'x' }); openOut(xHref(who === 'owner' ? xInviteText(post) : text, link('x'))) }}>
+        <button type="button" className="send-tile t-x" onClick={() => { track('link_shared', { from, via: 'x', letters }); openOut(xHref(who === 'owner' ? xInviteText(post) : text, link('x'))) }}>
           <span className="sh-ic">{I.x}</span>X
         </button>
         <button type="button" className="send-tile t-ig" onPointerEnter={() => pic.prepare('invite')} onTouchStart={() => pic.prepare('invite')} onClick={() => pic.share('invite', 'instagram', who)} disabled={pic.busy === 'invite'}>
@@ -243,7 +246,7 @@ export function SharePanel({
             onClick={async () => {
               try {
                 await navigator.share({ title: 'あけおめポスト', text, url: link('sheet') })
-                track('link_shared', { from, via: 'native' })
+                track('link_shared', { from, via: 'native', letters })
               } catch {}
             }}
           >

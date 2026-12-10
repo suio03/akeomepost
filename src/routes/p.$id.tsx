@@ -5,7 +5,7 @@ import { Twinkle, seo } from '../components/Chrome'
 import { Hagaki } from '../components/Hagaki'
 import { Sticker } from '../components/Sticker'
 import { CreateForm } from '../components/CreateForm'
-import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, useSharePic } from '../components/Share'
+import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, useSharePic, lettersStep } from '../components/Share'
 import {
   ERRORS, IN_APP_NAME, api, errorText, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
   ownerUrl, postUrl, rememberOwned, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, type InApp,
@@ -356,7 +356,7 @@ function PostPage() {
         {/* Owner on a phone: sending the link stays in reach while looking over the cards. */}
         {post.isOwner && !unlocked && (
           <OwnerBar
-            onLine={() => { track('link_shared', { from: 'owner_bar', via: 'line' }); openOut(lineHref(inviteText(post), shareUrl(post.id, 'line', 'owner'))) }}
+            onLine={() => { track('link_shared', { from: 'owner_bar', via: 'line', letters: lettersStep(count) }); openOut(lineHref(inviteText(post), shareUrl(post.id, 'line', 'owner'))) }}
             onMore={() => { pic.prepare('invite'); setModal({ kind: 'share' }) }}
           />
         )}
