@@ -7,7 +7,7 @@ import { Sticker } from '../components/Sticker'
 import { CreateForm } from '../components/CreateForm'
 import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, useSharePic, lettersStep } from '../components/Share'
 import {
-  ERRORS, IN_APP_NAME, api, errorText, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
+  ApiError, ERRORS, IN_APP_NAME, api, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
   ownerUrl, postUrl, rememberOwned, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, type InApp,
 } from '../lib/client'
 import { LIMITS, REPORT_REASONS, STICKERS, STICKER_ART, etoOf, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
@@ -91,6 +91,9 @@ function PostPage() {
   const pic = useSharePic(post ?? NO_POST)
   const narrow = useNarrow()
   useEffect(() => setInApp(inAppBrowser()), [])
+  // A letter started here and never posted: the write button offers to go on with it.
+  const [hasDraft, setHasDraft] = useState(false)
+  useEffect(() => setHasDraft(!!draftOf(id)), [id, modal])
 
   const flash = useCallback((t: string) => {
     setToast(t)
@@ -328,7 +331,7 @@ function PostPage() {
           <div className="cal-actions">
             {canWrite && (
               <button className="btn btn-gold btn-main" onClick={() => setModal({ kind: 'write' })}>
-                {owner ? `${owner}に年賀状を書く` : '年賀状を書く'}
+                {hasDraft ? '書きかけの年賀状をつづける' : owner ? `${owner}に年賀状を書く` : '年賀状を書く'}
               </button>
             )}
             {post.myLetter && (needsOwn ? (
@@ -952,35 +955,72 @@ const imageError = (e: unknown) => (e instanceof Error && ERRORS[e.message]) || 
 
 function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void; onDone: (updated: boolean) => void }) {
   const mine = post.myLetter
-  const [from, setFrom] = useState(mine?.from ?? lastFrom())
-  const [sticker, setSticker] = useState<string>(mine && isSticker(mine.sticker) ? mine.sticker : STICKERS[0])
-  const [body, setBody] = useState(mine?.body ?? '')
+  // What was being written here last time and never arrived comes back first.
+  const [kept] = useState(() => draftOf(post.id))
+  const [from, setFrom] = useState(kept?.from || (mine?.from ?? lastFrom()))
+  const [sticker, setSticker] = useState<string>(
+    kept && isSticker(kept.sticker) ? kept.sticker : mine && isSticker(mine.sticker) ? mine.sticker : STICKERS[0],
+  )
+  const [body, setBody] = useState(kept?.body ?? mine?.body ?? '')
   const [pick, setPick] = useState<Pick>(
     mine?.image ? { kind: 'sent', url: imageUrl(post.id, mine.id, mine.image, { w: writerKey() }) } : null,
   )
   const [busy, setBusy] = useState(false)
+  const [again, setAgain] = useState(0)
   const [error, setError] = useState('')
   useEffect(() => () => { if (pick?.kind === 'new') URL.revokeObjectURL(pick.url) }, [pick])
+  useEffect(() => { if (kept) track('draft_restored') }, [kept])
+  const open = useRef(true)
+  const posted = useRef(false)
+  useEffect(() => { open.current = true; return () => { open.current = false } }, [])
+  // Kept in this browser as it is typed, until it is posted.
+  useEffect(() => {
+    if (posted.current) return
+    const same = mine && mine.body === body && mine.from === from && mine.sticker === sticker
+    if (!body.trim() || same) forgetDraft(post.id)
+    else saveDraft(post.id, { from, sticker, body })
+  }, [post.id, mine, from, sticker, body])
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setBusy(true)
     setError('')
+    setAgain(0)
     let saved = false
+    let tries = 0
+    const wait = (n: number) => { tries = n; setAgain(n) }
+    const alive = () => open.current
     try {
-      const r = await api<{ updated?: boolean }>(`/p/${post.id}/letter`, { body: { w: writerKey(), from, sticker, body } })
+      const r = await sendPatiently(
+        () => api<{ updated?: boolean }>(`/p/${post.id}/letter`, { body: { w: writerKey(), from, sticker, body } }),
+        wait, alive,
+      )
       saved = true
-      if (pick?.kind === 'new') await uploadImage(post.id, pick.prep.blob)
+      posted.current = true
+      forgetDraft(post.id)
+      if (pick?.kind === 'new') await sendPatiently(() => uploadImage(post.id, pick.prep.blob), wait, alive)
       else if (!pick && mine?.image) await api(`/p/${post.id}/letter/image`, { method: 'DELETE', body: { w: writerKey() } })
       saveFrom(from.trim())
       rememberWritten(post.id, post.name)
-      track(r.updated ? 'letter_edited' : 'letter_written', { sticker: STICKER_ART[sticker]?.file ?? 'other', image: pick ? 1 : 0 })
-      onDone(!!r.updated)
+      // A first try can arrive while its answer is lost: the next one then comes back as a rewrite of a letter that is new.
+      const updated = !!r.updated && !!mine
+      track(updated ? 'letter_edited' : 'letter_written', { sticker: STICKER_ART[sticker]?.file ?? 'other', image: pick ? 1 : 0 })
+      if (tries) track('letter_retried', { tries })
+      onDone(updated)
     } catch (err) {
+      if (!open.current) return
       // The words went in but the picture didn't: say so; sending again retries only what is missing.
       if (saved) rememberWritten(post.id, post.name)
-      setError(saved ? `年賀状は投函しました。画像は届いていません：${imageError(err)}` : errorText(err))
+      track('letter_failed', { code: err instanceof ApiError ? err.code : 'network', tries })
+      setError(
+        saved
+          ? `年賀状は投函しました。画像は届いていません：${imageError(err)}`
+          : transient(err)
+            ? 'いま、つながりにくくなっています。書いた内容はこの端末に残してあるので、少し待ってからもう一度「投函する」を押してください。ページを閉じても消えません。'
+            : errorText(err),
+      )
       setBusy(false)
+      setAgain(0)
     }
   }
   const owner = ownerName(post.name)
@@ -1057,11 +1097,15 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
             </div>
           </div>
           <ImageField pick={pick} setPick={setPick} disabled={busy} />
-          {error && <p className="error">{error}</p>}
+          {kept && !error && <p className="hint wm-kept">書きかけの内容を戻しました。</p>}
+          {error && <p className="error" ref={(el) => el?.scrollIntoView({ block: 'nearest' })}>{error}</p>}
         </div>
         <div className="wm-foot">
+          {busy && again > 0 && <p className="wm-wait" role="status">つながりにくくなっています。このまま待つと、自動で送り直します。書いた内容は消えません。</p>}
           <button className="btn btn-red" style={{ width: '100%' }} disabled={busy}>
-            {busy ? (pick?.kind === 'new' ? '画像といっしょに投函しています…' : '投函しています…') : mine ? 'この内容で書き直す' : '投函する'}
+            {busy
+              ? again ? `もう一度送っています…（${again}回目）` : pick?.kind === 'new' ? '画像といっしょに投函しています…' : '投函しています…'
+              : mine ? 'この内容で書き直す' : '投函する'}
           </button>
         </div>
       </form>

@@ -917,6 +917,8 @@ section.block { padding: 80px 0 0; }
 .wm-from input::placeholder { color: #b9b2a4; font-weight: 700; }
 .wm .counter { margin: 8px 0 10px; }
 .wm-foot { margin-top: 6px; }
+.wm-wait { margin: 0 0 8px; font-size: 0.82rem; line-height: 1.5; text-align: center; color: #7a5a1e; }
+.wm-kept { margin: 6px 0 0; font-size: 0.82rem; }
 
 @media (max-width: 600px) {
   /* Friend: the ask replaces the long line and the ticking clock; the box gets 5 smaller columns. */

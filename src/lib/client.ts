@@ -64,6 +64,22 @@ export async function linkReply(sourceId: string, postId: string, postKey: strin
   await api(`/p/${sourceId}/reply-post`, { body: { w: writerKey(), post: postId, postKey } })
 }
 
+/** A letter being written, kept in this browser until it is posted: closing the page or a dropped connection loses nothing. */
+export type Draft = { from: string; sticker: string; body: string; at: number }
+export const draftOf = (id: string) => read<Record<string, Draft>>('ap_drafts', {})[id] ?? null
+export function saveDraft(id: string, d: Omit<Draft, 'at'>) {
+  const all = read<Record<string, Draft>>('ap_drafts', {})
+  all[id] = { ...d, at: Date.now() }
+  // Keep the newest few: drafts for posts never returned to shouldn't pile up.
+  write('ap_drafts', Object.fromEntries(Object.entries(all).sort((x, y) => y[1].at - x[1].at).slice(0, 20)))
+}
+export function forgetDraft(id: string) {
+  const all = read<Record<string, Draft>>('ap_drafts', {})
+  if (!(id in all)) return
+  delete all[id]
+  write('ap_drafts', all)
+}
+
 export const lastFrom = () => read<string>('ap_from', '')
 export const saveFrom = (s: string) => write('ap_from', s)
 
@@ -81,6 +97,34 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   const data = (await res.json().catch(() => ({}))) as T & { error?: string }
   if (!res.ok) throw new ApiError(data.error ?? 'server', res.status)
   return data
+}
+
+/** Worth sending again unchanged: the connection dropped, or the server was too busy to answer. */
+export const transient = (e: unknown) => !(e instanceof ApiError) || e.status >= 500
+/** Seconds waited before each further try of a send that failed for a passing reason (about a minute in all). */
+const WAITS = [2, 4, 8, 15, 30]
+/** Waits `sec` seconds; while the phone is offline, ends as soon as it is back online. */
+const pause = (sec: number) =>
+  new Promise<void>((done) => {
+    const end = () => { clearTimeout(t); window.removeEventListener('online', end); done() }
+    const t = setTimeout(end, sec * 1000)
+    if (!navigator.onLine) window.addEventListener('online', end)
+  })
+/**
+ * Runs `send`, and again after a wait each time it fails for a passing reason. `onWait(n)` is told before the n-th
+ * further try; `alive` turning false (the form was closed) stops it. Throws the last error once the tries run out.
+ */
+export async function sendPatiently<T>(send: () => Promise<T>, onWait: (n: number) => void, alive: () => boolean): Promise<T> {
+  for (let n = 0; ; n++) {
+    try {
+      return await send()
+    } catch (e) {
+      if (!transient(e) || n >= WAITS.length || !alive()) throw e
+      onWait(n + 1)
+      await pause(WAITS[n])
+      if (!alive()) throw e
+    }
+  }
 }
 
 export const ERRORS: Record<string, string> = {
