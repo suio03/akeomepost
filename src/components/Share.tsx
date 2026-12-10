@@ -202,10 +202,11 @@ export function PicViewer({ shown, post, onClose }: { shown: Shown; post: ShareP
 /**
  * LINE first and biggest (where New Year's greetings are sent), then X, Instagram, TikTok, copy and the phone's own share sheet.
  * `who` is 'owner' or 'friend'; friends get the same buttons without the story picture's sales pitch.
+ * `group`: the LINE button names group chats, where one message reaches many friends.
  */
 export function SharePanel({
-  post, who, flash, pic, compact,
-}: { post: SharePost; who: 'owner' | 'friend'; flash: (t: string) => void; pic: ReturnType<typeof useSharePic>; compact?: boolean }) {
+  post, who, flash, pic, compact, group,
+}: { post: SharePost; who: 'owner' | 'friend'; flash: (t: string) => void; pic: ReturnType<typeof useSharePic>; compact?: boolean; group?: boolean }) {
   const link = (via: string) => shareUrl(post.id, via, who)
   const text = who === 'owner' ? inviteText(post) : isUnlocked(post.season) ? `${post.name}に年賀状を届けよう📮 元旦を過ぎても、まだ間に合います` : `${post.name}に年賀状を届けよう📮 元旦まで封をしたまま届くポストです`
   const [canNative, setCanNative] = useState(false)
@@ -220,7 +221,7 @@ export function SharePanel({
     <div className={`send-panel${compact ? ' compact' : ''}`}>
       <button type="button" className="btn btn-green send-line" onClick={() => { track('link_shared', { from, via: 'line' }); openOut(lineHref(text, link('line'))) }}>
         <span className="sh-ic">{I.line}</span>
-        LINEで送る
+        {group ? 'LINEのグループに送る' : 'LINEで送る'}
       </button>
       <div className="send-grid">
         <button type="button" className="send-tile t-x" onClick={() => { track('link_shared', { from, via: 'x' }); openOut(xHref(who === 'owner' ? xInviteText(post) : text, link('x'))) }}>

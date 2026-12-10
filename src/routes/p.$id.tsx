@@ -239,8 +239,6 @@ function PostPage() {
           {!unlocked && <Countdown target={post.unlockAt} skew={skew} />}
         </div>
 
-        {post.isOwner && inApp && <InAppNotice app={inApp} id={post.id} flash={flash} />}
-
         {!post.isOwner && post.myLetter && (
           <ReplyPrompt
             post={post}
@@ -265,12 +263,15 @@ function PostPage() {
 
         {post.isOwner && !unlocked && (
           <div className="send-card">
-            <h2>リンクを送って、年賀状を集めよう</h2>
-            <SharePanel post={post} who="owner" flash={flash} pic={pic} />
+            <SendGoal count={count} />
+            <SharePanel post={post} who="owner" flash={flash} pic={pic} group />
           </div>
         )}
 
-        {post.isOwner && search.new && count === 0 && (
+        {/* Under the send buttons: a new owner's first screen is for sending the link, not for a warning. */}
+        {post.isOwner && inApp && <InAppNotice app={inApp} id={post.id} flash={flash} />}
+
+        {post.isOwner && !inApp && search.new && count === 0 && (
           <div className="notice onboard">
             <h2>ポストができました 📮</h2>
             <p>
@@ -354,18 +355,10 @@ function PostPage() {
 
         {/* Owner on a phone: sending the link stays in reach while looking over the cards. */}
         {post.isOwner && !unlocked && (
-          <div className="cal-actions owner-bar">
-            <button
-              type="button"
-              className="btn btn-green"
-              onClick={() => { track('link_shared', { from: 'owner_bar', via: 'line' }); openOut(lineHref(inviteText(post), shareUrl(post.id, 'line', 'owner'))) }}
-            >
-              <span className="sh-ic">{ShareIcon.line}</span>LINEで送る
-            </button>
-            <button className="btn btn-gold" onClick={() => { pic.prepare('invite'); setModal({ kind: 'share' }) }}>
-              ほかのSNS
-            </button>
-          </div>
+          <OwnerBar
+            onLine={() => { track('link_shared', { from: 'owner_bar', via: 'line' }); openOut(lineHref(inviteText(post), shareUrl(post.id, 'line', 'owner'))) }}
+            onMore={() => { pic.prepare('invite'); setModal({ kind: 'share' }) }}
+          />
         )}
 
         {post.isOwner && unlocked && unopened.length > 0 && (
@@ -461,6 +454,55 @@ function PostPage() {
       )}
       {pic.shown && <PicViewer shown={pic.shown} post={post} onClose={pic.close} />}
       {toast && <div className="toast" role="status">{toast}</div>}
+    </div>
+  )
+}
+
+/**
+ * Owner on a phone: sending the link stays in reach while looking over the cards.
+ * Steps aside while the send card's own LINE button is on screen, so there are never two of them one over the other.
+ */
+function OwnerBar({ onLine, onMore }: { onLine: () => void; onMore: () => void }) {
+  const [aside, setAside] = useState(true)
+  useEffect(() => {
+    const el = document.querySelector('.send-card .send-line')
+    if (!el || !('IntersectionObserver' in window)) return setAside(false)
+    const io = new IntersectionObserver(([e]) => setAside(e.isIntersecting))
+    io.observe(el)
+    return () => io.disconnect()
+  }, [])
+  return (
+    <div className={`cal-actions owner-bar${aside ? ' aside' : ''}`} aria-hidden={aside}>
+      <button type="button" className="btn btn-green" tabIndex={aside ? -1 : 0} onClick={onLine}>
+        <span className="sh-ic">{ShareIcon.line}</span>LINEで送る
+      </button>
+      <button type="button" className="btn btn-gold" tabIndex={aside ? -1 : 0} onClick={onMore}>
+        ほかのSNS
+      </button>
+    </div>
+  )
+}
+
+/** Letter counts an owner is sent toward, one after the other. */
+const GOALS = [5, 10, 20, 30, 50, 100]
+
+/** Heading of the owner's send card before New Year: send to group chats first, then how many cards to the next round number. */
+function SendGoal({ count }: { count: number }) {
+  const goal = GOALS.find((g) => g > count)
+  if (!goal) return <h2>リンクを送って、年賀状を集めよう</h2>
+  return (
+    <div className="send-goal">
+      <h2>{count === 0 ? 'まずはグループLINEに送ろう' : <>{goal}通まで あと<b>{goal - count}</b>通</>}</h2>
+      <p className="muted-light">
+        {count === 0
+          ? '1人ずつ送るより、グループに貼るほうがたくさん届きます。友だちもグループも、まとめて選べます。'
+          : 'まだ送っていないグループや友だちにも、リンクを送ってみよう。'}
+      </p>
+      {count > 0 && (
+        <div className="goal-bar" role="img" aria-label={`${goal}通のうち${count}通`}>
+          <span style={{ width: `${Math.round((count / goal) * 100)}%` }} />
+        </div>
+      )}
     </div>
   )
 }
