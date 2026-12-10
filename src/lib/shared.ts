@@ -8,6 +8,16 @@ export const THEMES = [
 ] as const
 export type ThemeId = (typeof THEMES)[number]['id']
 export const isTheme = (t: unknown): t is ThemeId => THEMES.some((x) => x.id === t)
+/** Looks an owner earns as letters arrive: the post can wear one once it holds `at` letters. Not offered when making a post. */
+export const REWARD_THEMES = [
+  { id: 'ume', label: '梅', hint: '紅梅のあかるい桃色', at: 5 },
+  { id: 'kin', label: '金屏風', hint: '金箔のかがやき', at: 10 },
+  { id: 'fuji', label: '赤富士', hint: '朝やけにそまる富士', at: 20 },
+] as const
+export type RewardId = (typeof REWARD_THEMES)[number]['id']
+/** Letters a post must hold to wear `theme`: 0 for the looks open to all, null for no such look. */
+export const themeNeeds = (theme: unknown): number | null =>
+  isTheme(theme) ? 0 : (REWARD_THEMES.find((x) => x.id === theme)?.at ?? null)
 
 /** The stamps a friend can put on a letter, in picker order. The id is the stored value and the file name. */
 export const STICKERS = [

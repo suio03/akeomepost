@@ -4,14 +4,14 @@ import { createPortal } from 'react-dom'
 import { Twinkle, seo } from '../components/Chrome'
 import { Hagaki } from '../components/Hagaki'
 import { Sticker } from '../components/Sticker'
-import { CreateForm } from '../components/CreateForm'
+import { CreateForm, SWATCH } from '../components/CreateForm'
 import { type Kuji, drawKuji, kujiOf, kujiText } from '../lib/kuji'
 import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, useSharePic, xHref, lettersStep } from '../components/Share'
 import {
-  ApiError, ERRORS, IN_APP_NAME, api, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
+  ApiError, ERRORS, markRewardSeen, rewardSeen, IN_APP_NAME, api, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
   ownerUrl, postUrl, rememberOwned, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, type InApp,
 } from '../lib/client'
-import { LIMITS, REPORT_REASONS, STICKERS, STICKER_ART, etoOf, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
+import { LIMITS, REPORT_REASONS, REWARD_THEMES, THEMES, STICKERS, STICKER_ART, etoOf, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
 import { prepareImage, type Prepared } from '../lib/compressImage'
 import { makeArtPic } from '../lib/sharePic'
 
@@ -35,6 +35,8 @@ type Modal =
   | { kind: 'open'; letter: Opened }
   | { kind: 'report' }
   | { kind: 'share' }
+  | { kind: 'look' }
+  | { kind: 'reward'; id: string }
   | null
 
 export const Route = createFileRoute('/p/$id')({
@@ -147,6 +149,31 @@ function PostPage() {
       </div>
     )
   }
+  // An owner coming back to a post that has passed 5, 10 or 20 letters is told once about the look it opened.
+  const held = post?.letters.length ?? 0
+  useEffect(() => {
+    if (!post?.isOwner || modal) return
+    const top = [...REWARD_THEMES].reverse().find((r) => r.at <= held)
+    if (!top || top.at <= rewardSeen(post.id)) return
+    markRewardSeen(post.id, top.at)
+    if (post.theme === top.id) return
+    track('reward_shown', { theme: top.id })
+    setModal({ kind: 'reward', id: top.id })
+  }, [post?.id, post?.isOwner, post?.theme, held, modal])
+
+  async function wear(theme: string, from: string) {
+    if (!post) return
+    try {
+      await api(`/p/${post.id}/settings`, { body: { k: ownerKey(post.id), theme } })
+      track('theme_changed', { theme, from })
+      setModal(null)
+      flash('着せかえました')
+      load()
+    } catch (e) {
+      flash(errorText(e))
+    }
+  }
+
   if (!post) return <div className="cal-page"><div className="loading">ポストを開けています…</div></div>
 
   const count = post.letters.length
@@ -267,7 +294,7 @@ function PostPage() {
 
         {post.isOwner && !unlocked && (
           <div className="send-card">
-            <SendGoal count={count} />
+            <SendGoal count={count} theme={post.theme} onLook={() => setModal({ kind: 'look' })} />
             <SharePanel post={post} who="owner" flash={flash} pic={pic} group />
           </div>
         )}
@@ -382,7 +409,7 @@ function PostPage() {
             <SharePanel post={post} who="owner" flash={flash} pic={pic} />
           </div>
         )}
-        {post.isOwner && <OwnerTools post={post} flash={flash} reload={load} />}
+        {post.isOwner && <OwnerTools post={post} flash={flash} reload={load} onLook={() => setModal({ kind: 'look' })} />}
 
         {!post.isOwner && (
           <div id="own" style={{ maxWidth: 520, margin: '40px auto 0' }}>
@@ -451,6 +478,47 @@ function PostPage() {
         />
       )}
       {modal?.kind === 'report' && <ReportModal post={post} onClose={() => setModal(null)} flash={flash} />}
+      {modal?.kind === 'look' && (
+        <Sheet title="ポストの着せかえ" onClose={() => setModal(null)}>
+          <p className="muted look-note">いつでも変えられます。友だちにも同じ見た目で届きます。</p>
+          <div className="look-grid">
+            {[...THEMES.map((t) => ({ ...t, at: 0 })), ...REWARD_THEMES].map((t) => {
+              const left = t.at - count
+              return (
+                <button
+                  type="button"
+                  key={t.id}
+                  className="look-opt"
+                  aria-pressed={post.theme === t.id}
+                  disabled={left > 0}
+                  onClick={() => (post.theme === t.id ? setModal(null) : wear(t.id, 'sheet'))}
+                >
+                  <span className="swatch" style={{ background: SWATCH[t.id].bg, ['--sw-r' as string]: SWATCH[t.id].r }} />
+                  <b>{t.label}</b>
+                  {t.at > 0 && <small>{left > 0 ? `あと${left}通` : `${t.at}通のごほうび`}</small>}
+                </button>
+              )
+            })}
+          </div>
+        </Sheet>
+      )}
+      {modal?.kind === 'reward' && (() => {
+        const r = REWARD_THEMES.find((x) => x.id === modal.id)
+        if (!r) return null
+        return (
+          <Sheet title={`「${r.label}」がひらきました`} onClose={() => setModal(null)}>
+            <p className="reward-kicker">年賀状が{r.at}通 とどきました</p>
+            <p className="muted look-note">お祝いに、新しい着せかえをどうぞ。{r.hint}。</p>
+            <MiniPost name={post.name} theme={r.id} owner={null} plain />
+            <button type="button" className="btn btn-red" style={{ width: '100%' }} onClick={() => wear(r.id, 'reward')}>
+              「{r.label}」に着せかえる
+            </button>
+            <button type="button" className="btn-link reward-later" onClick={() => setModal(null)}>
+              あとで
+            </button>
+          </Sheet>
+        )
+      })()}
       {modal?.kind === 'share' && (
         <Sheet title={post.isOwner ? '友だちにリンクを送ろう' : 'このポストをシェア'} onClose={() => setModal(null)}>
           <SharePanel post={post} who={post.isOwner ? 'owner' : 'friend'} flash={flash} pic={pic} />
@@ -491,8 +559,9 @@ function OwnerBar({ onLine, onMore }: { onLine: () => void; onMore: () => void }
 const GOALS = [5, 10, 20, 30, 50, 100]
 
 /** Heading of the owner's send card before New Year: send to group chats first, then how many cards to the next round number. */
-function SendGoal({ count }: { count: number }) {
+function SendGoal({ count, theme, onLook }: { count: number; theme: string; onLook: () => void }) {
   const goal = GOALS.find((g) => g > count)
+  const next = REWARD_THEMES.find((r) => r.at > count)
   if (!goal) return <h2>リンクを送って、年賀状を集めよう</h2>
   return (
     <div className="send-goal">
@@ -500,12 +569,25 @@ function SendGoal({ count }: { count: number }) {
       <p className="muted-light">
         {count === 0
           ? '1人ずつ送るより、グループに貼るほうがたくさん届きます。友だちもグループも、まとめて選べます。'
-          : 'まだ送っていないグループや友だちにも、リンクを送ってみよう。'}
+          : next && next.at === goal
+            ? `${goal}通とどくと、ポストを「${next.label}」に着せかえられます。`
+            : 'まだ送っていないグループや友だちにも、リンクを送ってみよう。'}
       </p>
       {count > 0 && (
         <div className="goal-bar" role="img" aria-label={`${goal}通のうち${count}通`}>
           <span style={{ width: `${Math.round((count / goal) * 100)}%` }} />
         </div>
+      )}
+      {count > 0 && (
+        <button type="button" className="reward-steps" onClick={onLook} aria-label="ポストの着せかえを見る">
+          {REWARD_THEMES.map((r) => (
+            <span key={r.id} className={`reward-step${r === next ? ' next' : ''}${r.at <= count ? ' open' : ''}`}>
+              <span className="swatch" style={{ background: SWATCH[r.id].bg, ['--sw-r' as string]: SWATCH[r.id].r }} />
+              <b>{r.label}</b>
+              <small>{r.at <= count ? (theme === r.id ? '使用中' : '使えます') : `${r.at}通`}</small>
+            </span>
+          ))}
+        </button>
       )}
     </div>
   )
@@ -682,15 +764,15 @@ function ownerName(postName: string): string | null {
 }
 
 /** The friend's own post as it will look, with the owner's reply already waiting in the first slot. */
-function MiniPost({ name, theme, owner }: { name: string; theme: string; owner: string | null }) {
+function MiniPost({ name, theme, owner, plain }: { name: string; theme: string; owner: string | null; plain?: boolean }) {
   return (
     <div className="mini-post" data-theme={theme} aria-hidden="true">
       <span className="mini-plaque">{name || 'あなたのあけおめポスト'}</span>
       <div className="mini-grid">
-        <span className="mini-slot reply">{owner ?? '返事'}</span>
-        {Array.from({ length: 7 }, (_, i) => <span key={i} className="mini-slot" />)}
+        {!plain && <span className="mini-slot reply">{owner ?? '返事'}</span>}
+        {Array.from({ length: plain ? 8 : 7 }, (_, i) => <span key={i} className="mini-slot" />)}
       </div>
-      <p>{owner ?? '持ち主'}からの返事が、ここに届きます</p>
+      {!plain && <p>{owner ?? '持ち主'}からの返事が、ここに届きます</p>}
     </div>
   )
 }
@@ -924,7 +1006,7 @@ function InAppNotice({ app, id, flash }: { app: Exclude<InApp, null>; id: string
   )
 }
 
-function OwnerTools({ post, flash, reload }: { post: Post; flash: (t: string) => void; reload: () => void }) {
+function OwnerTools({ post, flash, reload, onLook }: { post: Post; flash: (t: string) => void; reload: () => void; onLook: () => void }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const k = ownerKey(post.id)!
   const del = new Date(post.deleteAt)
@@ -942,6 +1024,9 @@ function OwnerTools({ post, flash, reload }: { post: Post; flash: (t: string) =>
       <details className="owner-more">
         <summary>ポストの設定</summary>
         <div className="row">
+          <button className="btn btn-ghost btn-small" onClick={onLook}>
+            着せかえ
+          </button>
           <button
             className="btn btn-ghost btn-small"
             onClick={async () => {

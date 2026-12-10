@@ -10,6 +10,9 @@ const LOOKS: Record<string, Look> = {
   candy: { bg: ['#5a1012', '#9c2a22'], frame: ['#d6513a', '#9c2617'], edge: '#5e140b', rec: '#4a0d07', rim: '#ebb84a', accent: '#f6d98a' },
   pine: { bg: ['#11261f', '#24493c'], frame: ['#2c3a35', '#151c19'], edge: '#070b09', rec: '#0b120f', rim: '#ebb84a', accent: '#f6d98a' },
   cocoa: { bg: ['#2e2018', '#5a4030'], frame: ['#ecd3a6', '#c9a06a'], edge: '#8a6236', rec: '#6b4a2e', rim: '#a8743c', accent: '#f2cf91' },
+  ume: { bg: ['#4a1430', '#8a2f55'], frame: ['#e88aa8', '#b8446c'], edge: '#6e1f3d', rec: '#4f1530', rim: '#f6d98a', accent: '#ffdce6' },
+  kin: { bg: ['#2b1e06', '#6b4e12'], frame: ['#f3d67c', '#c99a2e'], edge: '#7d5a12', rec: '#5a400c', rim: '#fff0b8', accent: '#ffe9a8' },
+  fuji: { bg: ['#2b2456', '#a63a2a'], frame: ['#c84a34', '#7d2233'], edge: '#3f0f1c', rec: '#3a0e18', rim: '#ebb84a', accent: '#ffd9a0' },
 }
 const CARD = [['#fffefa', '#f3ead9'], ['#fffaf6', '#f6e3d8'], ['#fdfcf6', '#ebe7d8']]
 const FONT = `'Zen Maru Gothic', 'Hiragino Maru Gothic ProN', 'Hiragino Sans', sans-serif`

@@ -1,13 +1,16 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useState, type ReactNode } from 'react'
-import { THEMES, type ThemeId, LIMITS } from '../lib/shared'
+import { THEMES, type RewardId, type ThemeId, LIMITS } from '../lib/shared'
 import { api, errorText, linkReply, rememberOwned, track } from '../lib/client'
 
-export const SWATCH: Record<ThemeId, { bg: string; r: string }> = {
+export const SWATCH: Record<ThemeId | RewardId, { bg: string; r: string }> = {
   frost: { bg: '#22355e', r: '#dd5530' },
   candy: { bg: '#c2421f', r: '#ebb84a' },
   pine: { bg: '#1f4035', r: '#ebb84a' },
   cocoa: { bg: '#e2c393', r: '#a8743c' },
+  ume: { bg: '#d9648c', r: '#fff1f5' },
+  kin: { bg: '#e0b445', r: '#fff6d6' },
+  fuji: { bg: 'linear-gradient(#3a2f6e, #c84a34)', r: '#ffd9a0' },
 }
 
 /**

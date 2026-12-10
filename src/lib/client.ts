@@ -80,6 +80,14 @@ export function forgetDraft(id: string) {
   write('ap_drafts', all)
 }
 
+/** The highest letter count whose reward look this browser has already been told about, per post. */
+export const rewardSeen = (id: string) => read<Record<string, number>>('ap_rewards', {})[id] ?? 0
+export function markRewardSeen(id: string, at: number) {
+  const all = read<Record<string, number>>('ap_rewards', {})
+  all[id] = Math.max(all[id] ?? 0, at)
+  write('ap_rewards', all)
+}
+
 export const lastFrom = () => read<string>('ap_from', '')
 export const saveFrom = (s: string) => write('ap_from', s)
 
@@ -148,6 +156,7 @@ export const ERRORS: Record<string, string> = {
   image_limit: '画像の送信が多すぎます。しばらくしてからお試しください。',
   image_blocked: 'このネットワークからは画像を送れません。',
   image_read: 'この画像は読み込めませんでした。別の画像を選んでください。',
+  theme_locked: 'この着せかえは、年賀状がもう少し届くと使えます。',
   bad_reason: '理由を選んでください。',
 }
 /** Attach (or replace) the picture on my letter in post `id`. Returns the new picture's version. */

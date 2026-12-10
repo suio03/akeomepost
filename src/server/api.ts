@@ -1,5 +1,5 @@
 import {
-  LIMITS, clean, cleanBody, deleteAt, hasContactOrLink, isReportReason, isSticker, isTheme, isUnlocked, seasonFor, unlockAt,
+  LIMITS, clean, cleanBody, deleteAt, hasContactOrLink, isReportReason, isSticker, isTheme, isUnlocked, themeNeeds, seasonFor, unlockAt,
 } from '../lib/shared'
 import { sniff, stripMetadata } from './image'
 
@@ -302,10 +302,20 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     return json({ letter: { id: l.id, from: l.from_name, sticker: l.sticker, body: l.body, image: imageVersion(l.image) } })
   }
 
-  // POST /api/p/:id/settings — the owner stops or reopens new letters.
+  // POST /api/p/:id/settings — the owner stops or reopens new letters (`closed`), or changes the post's look (`theme`).
   if (rest === '/settings' && req.method === 'POST') {
     if (!isOwner) return fail('forbidden', 403)
-    await env.DB.prepare('UPDATE posts SET closed = ? WHERE id = ?').bind(body.closed ? 1 : 0, id).run()
+    if ('closed' in body) await env.DB.prepare('UPDATE posts SET closed = ? WHERE id = ?').bind(body.closed ? 1 : 0, id).run()
+    // A new look: the four open to all at any time, the others once enough letters have arrived.
+    if ('theme' in body) {
+      const needs = themeNeeds(body.theme)
+      if (needs === null) return fail('bad_theme')
+      if (needs > 0) {
+        const have = await env.DB.prepare('SELECT COUNT(*) n FROM letters WHERE post_id = ?').bind(id).first<{ n: number }>()
+        if ((have?.n ?? 0) < needs) return fail('theme_locked', 403)
+      }
+      await env.DB.prepare('UPDATE posts SET theme = ? WHERE id = ?').bind(body.theme, id).run()
+    }
     return json({ ok: true })
   }
 
