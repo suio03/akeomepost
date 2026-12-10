@@ -58,6 +58,20 @@ const PAINT = ['c1', 'c2', 'c3', 'c2', 'c1', 'c3']
 const SWING_MS = 950
 const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms))
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const NARROW = '(max-width: 600px)'
+
+/** Phone width, known only after mount (the server renders the wide layout). */
+function useNarrow() {
+  const [narrow, setNarrow] = useState(false)
+  useEffect(() => {
+    const mq = window.matchMedia(NARROW)
+    const on = () => setNarrow(mq.matches)
+    on()
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  return narrow
+}
 const NO_POST: Post = {
   id: '', name: '', theme: 'frost', season: 0, closed: false, isOwner: false, unlockAt: 0, deleteAt: 0, now: 0, letters: [], myLetter: null,
 }
@@ -75,6 +89,7 @@ function PostPage() {
   const [inApp, setInApp] = useState<InApp>(null)
   const [, tick] = useState(0)
   const pic = useSharePic(post ?? NO_POST)
+  const narrow = useNarrow()
   useEffect(() => setInApp(inAppBrowser()), [])
 
   const flash = useCallback((t: string) => {
@@ -182,17 +197,24 @@ function PostPage() {
   }
 
   // Always show some empty slots so the wall looks like it is waiting for more.
-  // Whole rows of 12 fill both the 6-column (desktop) and 4-column (phone) grid.
-  const slots = Math.max(12, Math.ceil((count + (post.closed ? 0 : 1)) / 12) * 12)
+  // Whole rows of 12 fill both the 6-column (desktop) and 4-column (owner's phone) grid.
+  // A friend's phone shows 5 smaller columns, so the box and the free slot fit on the first screen.
+  const need = count + (post.closed ? 0 : 1)
+  const slots = !post.isOwner && narrow ? Math.max(10, Math.ceil(need / 5) * 5) : Math.max(12, Math.ceil(need / 12) * 12)
+  const owner = ownerName(post.name)
+  const daysLeft = Math.floor((post.unlockAt - (Date.now() + skew)) / 86400_000)
+  // A friend about to write on a phone: who is asking up top, days left in a chip; how it works sits under the box.
+  const ask = canWrite && !unlocked && daysLeft >= 1
   const empties = Array.from({ length: slots - count })
 
   return (
-    <div className="cal-page" data-theme={post.theme}>
+    <div className="cal-page" data-theme={post.theme} data-role={post.isOwner ? 'owner' : 'friend'}>
       <Twinkle count={30} />
       <div className="wrap">
-        <div className="cal-head">
+        <div className={`cal-head${ask ? ' ask' : ''}`}>
           <div className="kicker">
-            {post.isOwner ? 'あなたのあけおめポスト' : `${post.season}年 ${etoOf(post.season)}年の年賀状`}
+            {ask && owner && <span className="ask-face" aria-hidden="true">{[...owner][0]}</span>}
+            {post.isOwner ? 'あなたのあけおめポスト' : ask && owner ? `${owner}から、年賀状のおねがい` : `${post.season}年 ${etoOf(post.season)}年の年賀状`}
           </div>
           <h1>{post.name}</h1>
           <p>
@@ -210,6 +232,7 @@ function PostPage() {
           </p>
           <div className="stats">
             <span className="chip">{count}通 届いています</span>
+            {ask && <span className="chip chip-days">元旦まで あと<b>{daysLeft}</b>日</span>}
             {post.isOwner && unlocked && count > 0 && <span className="chip">開封 {count - unopened.length}/{count}</span>}
             {post.isOwner && withPics > 0 && <span className="chip chip-pic">{PICTURE}絵入り {withPics}通</span>}
           </div>
@@ -289,11 +312,22 @@ function PostPage() {
           ))}
         </Cabinet>
 
+        {ask && (
+          <div className="how">
+            <ol className="how-steps">
+              <li><b>1</b>ひとこと<br />書いて投函</li>
+              <li><b>2</b>元旦まで<br />封をして保管</li>
+              <li><b>3</b>1月1日0時に<br />{owner ?? '持ち主'}が開ける</li>
+            </ol>
+            <p className="how-lock">{LOCK}中身を読めるのは、{owner ?? '持ち主'}とあなただけ</p>
+          </div>
+        )}
+
         {!post.isOwner && (
           <div className="cal-actions">
             {canWrite && (
-              <button className="btn btn-gold" onClick={() => setModal({ kind: 'write' })}>
-                年賀状を書く
+              <button className="btn btn-gold btn-main" onClick={() => setModal({ kind: 'write' })}>
+                {owner ? `${owner}に年賀状を書く` : '年賀状を書く'}
               </button>
             )}
             {post.myLetter && (needsOwn ? (
@@ -311,8 +345,9 @@ function PostPage() {
                 {post.myLetter.opened ? '自分の年賀状を見る' : '自分の年賀状を直す'}
               </button>
             ))}
-            <button className="btn btn-ghost" onClick={() => setModal({ kind: 'share' })}>
-              シェア
+            <button className={`btn btn-ghost${canWrite ? ' btn-round' : ''}`} onClick={() => setModal({ kind: 'share' })} aria-label="シェア">
+              {canWrite && SHARE_UP}
+              <span>シェア</span>
             </button>
           </div>
         )}
@@ -475,6 +510,20 @@ const PICTURE = (
     <rect x="3" y="4" width="18" height="16" rx="2" />
     <circle cx="9" cy="10" r="1.8" />
     <path d="m21 16-5-5-9 9" />
+  </svg>
+)
+
+const SHARE_UP = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 3v12M7 8l5-5 5 5" />
+    <path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />
+  </svg>
+)
+
+const LOCK = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
+    <rect x="5" y="11" width="14" height="10" rx="2" />
+    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
   </svg>
 )
 
@@ -826,15 +875,19 @@ function OwnerTools({ post, flash, reload }: { post: Post; flash: (t: string) =>
   )
 }
 
-function ModalFrame({ children, onClose, sticker }: { children: React.ReactNode; onClose: () => void; sticker?: string }) {
+function ModalFrame({ children, onClose, sticker, full, backRef }: {
+  children: React.ReactNode; onClose: () => void; sticker?: string
+  /** Phones: a full-screen page with a fixed footer instead of a bottom sheet. */
+  full?: boolean; backRef?: React.Ref<HTMLDivElement>
+}) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   return (
-    <div className="modal-back" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal${sticker ? ' has-stk' : ''}`} role="dialog" aria-modal="true">
+    <div className="modal-back" ref={backRef} onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`modal${sticker ? ' has-stk' : ''}${full ? ' full' : ''}`} role="dialog" aria-modal="true">
         {sticker && (
           <div className="big-sticker">
             <Sticker s={sticker} />
@@ -888,46 +941,87 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
       setBusy(false)
     }
   }
+  const owner = ownerName(post.name)
+  const who = owner ?? '持ち主'
+  const stamps = useRef<HTMLDivElement>(null)
+  const back = useRef<HTMLDivElement>(null)
+  // Phones: keep the page (and its 投函 button) inside the part of the screen the keyboard leaves.
+  useEffect(() => {
+    const vv = window.visualViewport
+    const el = back.current
+    if (!vv || !el) return
+    const fit = () => {
+      if (!window.matchMedia(NARROW).matches) { el.style.removeProperty('height'); el.style.removeProperty('top'); return }
+      el.style.height = `${vv.height}px`
+      el.style.top = `${vv.offsetTop}px`
+    }
+    fit()
+    vv.addEventListener('resize', fit)
+    vv.addEventListener('scroll', fit)
+    return () => { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit) }
+  }, [])
+  const pickStamp = () => {
+    const on = stamps.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
+    on?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' })
+    on?.focus({ preventScroll: true })
+  }
   return (
-    <ModalFrame onClose={onClose}>
-      <form onSubmit={submit}>
-        <h2>{mine ? '年賀状を書き直す' : `${post.name}に年賀状を書く`}</h2>
-        <p className="muted">
-          {isUnlocked(post.season)
-            ? 'すぐに持ち主に届きます。中身を読めるのは、ポストの持ち主とあなただけ。開封されるまでは書き直せます。'
-            : `${post.season}年1月1日0時まで封をしたまま届きます。中身を読めるのは、ポストの持ち主とあなただけ。元旦までは何度でも書き直せます。`}
-        </p>
-        <div className="field">
-          <b>切手（スタンプ）を選ぶ</b>
-          <div className="sticker-grid">
-            {STICKERS.map((s) => (
-              <button type="button" key={s} aria-pressed={sticker === s} onClick={() => setSticker(s)} aria-label={`スタンプ：${STICKER_ART[s]?.name ?? s}`}>
-                <Sticker s={s} decorative />
-              </button>
-            ))}
-          </div>
+    <ModalFrame onClose={onClose} full backRef={back}>
+      <form onSubmit={submit} className="wm">
+        <div className="wm-head">
+          <h2>{mine ? '年賀状を書き直す' : owner ? `${owner}への年賀状` : `${post.name}に年賀状を書く`}</h2>
         </div>
-        <label className="field">
-          メッセージ
-          <textarea
-            className="input"
-            value={body}
-            maxLength={LIMITS.body}
-            onChange={(e) => setBody(e.target.value)}
-            placeholder={'あけましておめでとう！\n昨年はありがとう。今年もよろしくね。'}
-            required
-          />
+        <div className="wm-body">
+          <p className="wm-rule">
+            {LOCK}
+            {isUnlocked(post.season) ? 'すぐに届きます' : '元旦まで封をして届きます'}・読めるのは{who}とあなただけ
+          </p>
+          <div className="wm-card">
+            <div className="wm-card-top">
+              <span className="wm-zip" aria-hidden="true"><i /><i /><i /></span>
+              <button type="button" className="wm-stamp" onClick={pickStamp} aria-label={`切手：${STICKER_ART[sticker]?.name ?? sticker}。変える`}>
+                <span className="wm-stamp-frame"><Sticker s={sticker} decorative /></span>
+                <small>切手を変える</small>
+              </button>
+            </div>
+            <label className="wm-msg">
+              <span className="sr-only">メッセージ</span>
+              <textarea
+                value={body}
+                maxLength={LIMITS.body}
+                onChange={(e) => setBody(e.target.value)}
+                placeholder={'あけましておめでとう！\n昨年はありがとう。今年もよろしくね。'}
+                required
+              />
+            </label>
+            <div className="wm-card-foot">
+              <span className="wm-nenga" aria-hidden="true">年賀</span>
+              <label className="wm-from">
+                <span>差出人</span>
+                <input value={from} maxLength={LIMITS.from} onChange={(e) => setFrom(e.target.value)} placeholder="なまえ" required />
+                <span>より</span>
+              </label>
+            </div>
+          </div>
           <div className="counter">{body.length}/{LIMITS.body}</div>
-        </label>
-        <ImageField pick={pick} setPick={setPick} disabled={busy} />
-        <label className="field">
-          差出人 <span className="hint">（はがきの表に出ます）</span>
-          <input className="input" value={from} maxLength={LIMITS.from} onChange={(e) => setFrom(e.target.value)} placeholder="あなたの名前・ニックネーム" required />
-        </label>
-        <button className="btn btn-red" style={{ width: '100%' }} disabled={busy}>
-          {busy ? (pick?.kind === 'new' ? '画像といっしょに投函しています…' : '投函しています…') : mine ? 'この内容で書き直す' : '投函する'}
-        </button>
-        {error && <p className="error">{error}</p>}
+          <div className="field">
+            <b>切手</b>
+            <div className="sticker-grid" ref={stamps}>
+              {STICKERS.map((s) => (
+                <button type="button" key={s} aria-pressed={sticker === s} onClick={() => setSticker(s)} aria-label={`スタンプ：${STICKER_ART[s]?.name ?? s}`}>
+                  <Sticker s={s} decorative />
+                </button>
+              ))}
+            </div>
+          </div>
+          <ImageField pick={pick} setPick={setPick} disabled={busy} />
+          {error && <p className="error">{error}</p>}
+        </div>
+        <div className="wm-foot">
+          <button className="btn btn-red" style={{ width: '100%' }} disabled={busy}>
+            {busy ? (pick?.kind === 'new' ? '画像といっしょに投函しています…' : '投函しています…') : mine ? 'この内容で書き直す' : '投函する'}
+          </button>
+        </div>
       </form>
     </ModalFrame>
   )
