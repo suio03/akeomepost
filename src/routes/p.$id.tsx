@@ -134,6 +134,8 @@ function PostPage() {
   const unopened = post.letters.filter((l) => !l.opened)
   const withPics = post.letters.filter((l) => l.hasImage).length
   const canWrite = !post.isOwner && !post.myLetter && !post.closed && count < LIMITS.lettersPerPost
+  // A friend who wrote but hasn't told the owner about a post of their own: the bar asks them to make one.
+  const needsOwn = !post.isOwner && !!post.myLetter && !post.myLetter.replyPost && !(search.from && search.from !== post.id && ownerKey(search.from))
 
   async function openLetter(l: Letter) {
     if (!post) return
@@ -227,6 +229,7 @@ function PostPage() {
             justWrote={justWrote}
             flash={flash}
             reload={load}
+            onMine={() => setModal({ kind: 'mine' })}
           />
         )}
 
@@ -293,11 +296,21 @@ function PostPage() {
                 年賀状を書く
               </button>
             )}
-            {post.myLetter && (
+            {post.myLetter && (needsOwn ? (
+              <button
+                className="btn btn-red"
+                onClick={() => {
+                  track('cta_own_post', { from: 'bar' })
+                  document.getElementById('reply')?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' })
+                }}
+              >
+                自分のポストもつくる
+              </button>
+            ) : (
               <button className="btn btn-gold" onClick={() => setModal({ kind: 'mine' })}>
                 {post.myLetter.opened ? '自分の年賀状を見る' : '自分の年賀状を直す'}
               </button>
-            )}
+            ))}
             <button className="btn btn-ghost" onClick={() => setModal({ kind: 'share' })}>
               シェア
             </button>
@@ -567,9 +580,29 @@ function ReminderCard({ post }: { post: Post }) {
  * Friend, after writing: 年賀状 are answered. Their own post lets this post's owner write back,
  * so it is one tap away, with the name already filled in.
  */
+/** "ゆいのあけおめポスト" → "ゆい", so the prompt can name the owner. Other names give null. */
+function ownerName(postName: string): string | null {
+  const m = postName.trim().match(/^(.{1,12})のあけおめポスト$/)
+  return m ? m[1] : null
+}
+
+/** The friend's own post as it will look, with the owner's reply already waiting in the first slot. */
+function MiniPost({ name, theme, owner }: { name: string; theme: string; owner: string | null }) {
+  return (
+    <div className="mini-post" data-theme={theme} aria-hidden="true">
+      <span className="mini-plaque">{name || 'あなたのあけおめポスト'}</span>
+      <div className="mini-grid">
+        <span className="mini-slot reply">{owner ?? '返事'}</span>
+        {Array.from({ length: 7 }, (_, i) => <span key={i} className="mini-slot" />)}
+      </div>
+      <p>{owner ?? '持ち主'}からの返事が、ここに届きます</p>
+    </div>
+  )
+}
+
 function ReplyPrompt({
-  post, letter, justWrote, flash, reload,
-}: { post: Post; letter: MyLetter; justWrote: boolean; flash: (t: string) => void; reload: () => void }) {
+  post, letter, justWrote, flash, reload, onMine,
+}: { post: Post; letter: MyLetter; justWrote: boolean; flash: (t: string) => void; reload: () => void; onMine: () => void }) {
   const [mine, setMine] = useState<{ id: string; k: string; name: string } | null>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
@@ -579,7 +612,8 @@ function ReplyPrompt({
     setMine(latest ? { id: latest[0], k: latest[1].k, name: latest[1].name } : null)
   }, [post.id])
 
-  const sealed = isUnlocked(post.season)
+  const unlocked = isUnlocked(post.season)
+  const sealed = unlocked
     ? 'ポストの持ち主がすぐに開けられます。開封されるまでは書き直せます。'
     : `${post.season}年1月1日0時にポストの持ち主が開けます。元旦までは何度でも書き直せます。`
   if (letter.replyPost) {
@@ -610,33 +644,56 @@ function ReplyPrompt({
     setBusy(false)
   }
 
+  const owner = ownerName(post.name)
+  const who = owner ?? '持ち主'
   return (
-    <div className="notice reply-prompt">
-      <h2>{justWrote ? '年賀状を投函しました 💌' : '返事の年賀状をもらおう'}</h2>
-      {justWrote && <p className="muted">{sealed}</p>}
-      <p className="reply-why">
-        年賀状は、もらったら返すもの。{mine ? 'あなたのポストを知らせると' : 'あなたもポストをつくると'}
-        、持ち主に知らせが届いて<b>返事の年賀状</b>をもらえます。
-      </p>
-      {mine ? (
-        <div className="reply-row">
-          <button type="button" className="btn btn-red" disabled={busy} onClick={share}>
-            「{mine.name || 'あなたのポスト'}」を知らせる
-          </button>
-          <a href="#own" className="btn-link" onClick={() => track('cta_own_post', { from: 'after_letter' })}>
-            新しくつくる
-          </a>
+    <>
+      <div className="sent-row" role="status">
+        <svg className="sent-env" viewBox="0 0 34 26" aria-hidden="true">
+          <rect x="1" y="1" width="32" height="24" rx="4" />
+          <path d="M2 3l15 11L32 3" />
+        </svg>
+        <div className="sent-copy">
+          <b>{justWrote ? '投函しました' : 'あなたの年賀状は投函ずみ'}</b>
+          <span>{letter.opened ? '持ち主が開けました' : unlocked ? '持ち主がすぐに開けられます' : '元旦まで封をしたまま届きます'}</span>
         </div>
-      ) : (
-        <CreateForm
-          placement="after_letter"
-          compact
-          replyTo={post.id}
-          initialName={`${letter.from}のあけおめポスト`}
-          submitLabel="ポストをつくって知らせる"
-        />
-      )}
-    </div>
+        <button type="button" className="btn-link" onClick={onMine}>
+          {letter.opened ? '見る' : '書き直す'}
+        </button>
+      </div>
+      <div className="notice reply-prompt" id="reply">
+        {mine ? (
+          <>
+            <h2>{who}から返事の年賀状をもらおう</h2>
+            <p className="reply-why">あなたのポストを知らせると、{who}に知らせが届いて<b>返事の年賀状</b>をもらえます。</p>
+            <div className="reply-row">
+              <button type="button" className="btn btn-red" disabled={busy} onClick={share}>
+                「{mine.name || 'あなたのポスト'}」を知らせる
+              </button>
+              <a href="#own" className="btn-link" onClick={() => track('cta_own_post', { from: 'after_letter' })}>
+                新しくつくる
+              </a>
+            </div>
+          </>
+        ) : (
+          <>
+            <h2 className="invite-title">{letter.from}さんにも、<br />年賀状が届くポストを</h2>
+            <p className="invite-why">
+              つくると<b>{who}</b>に知らせが届いて、<b>返事の年賀状</b>をもらえます。
+            </p>
+            <CreateForm
+              placement="after_letter"
+              compact
+              dots
+              replyTo={post.id}
+              initialName={`${letter.from}のあけおめポスト`}
+              submitLabel={`つくって、${who}に知らせる`}
+              preview={(name, theme) => <MiniPost name={name} theme={theme} owner={owner} />}
+            />
+          </>
+        )}
+      </div>
+    </>
   )
 }
 

@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { THEMES, type ThemeId, LIMITS } from '../lib/shared'
 import { api, errorText, linkReply, rememberOwned, track } from '../lib/client'
 
@@ -14,9 +14,16 @@ export const SWATCH: Record<ThemeId, { bg: string; r: string }> = {
  * `replyTo`: the post the visitor just wrote to. Once the new post exists, its owner is told about it,
  * so they can write back.
  */
+/**
+ * `preview`: drawn above the fields, live with what is typed and picked.
+ * `dots`: the design picker as four colour dots (for the short form after writing a letter).
+ */
 export function CreateForm({
-  placement, compact, initialName = '', replyTo, submitLabel,
-}: { placement: string; compact?: boolean; initialName?: string; replyTo?: string; submitLabel?: string }) {
+  placement, compact, initialName = '', replyTo, submitLabel, preview, dots,
+}: {
+  placement: string; compact?: boolean; initialName?: string; replyTo?: string; submitLabel?: string
+  preview?: (name: string, theme: ThemeId) => ReactNode; dots?: boolean
+}) {
   const navigate = useNavigate()
   const [name, setName] = useState(initialName)
   const [theme, setTheme] = useState<ThemeId>('frost')
@@ -53,6 +60,7 @@ export function CreateForm({
           <p className="sub">10秒でできます。メールも登録もいりません。</p>
         </>
       )}
+      {preview?.(name.trim(), theme)}
       <label className="field">
         ポストの名前
         <input
@@ -64,29 +72,49 @@ export function CreateForm({
           autoComplete="off"
         />
       </label>
-      <div className="field" role="group" aria-label="デザイン">
-        <b>デザイン</b>
-        <div className="themes">
+      {dots ? (
+        <div className="field dot-row" role="group" aria-label="デザイン">
+          <b>色</b>
           {THEMES.map((t) => (
             <button
               type="button"
               key={t.id}
-              className="theme-opt"
+              className="theme-dot"
               aria-pressed={theme === t.id}
+              aria-label={t.label}
+              title={t.label}
               onClick={() => setTheme(t.id)}
             >
-              <span
-                className="swatch"
-                style={{ background: SWATCH[t.id].bg, ['--sw-r' as string]: SWATCH[t.id].r }}
-              />
-              {t.label}
+              <span className="swatch" style={{ background: SWATCH[t.id].bg, ['--sw-r' as string]: SWATCH[t.id].r }} />
             </button>
           ))}
         </div>
-      </div>
+      ) : (
+        <div className="field" role="group" aria-label="デザイン">
+          <b>デザイン</b>
+          <div className="themes">
+            {THEMES.map((t) => (
+              <button
+                type="button"
+                key={t.id}
+                className="theme-opt"
+                aria-pressed={theme === t.id}
+                onClick={() => setTheme(t.id)}
+              >
+                <span
+                  className="swatch"
+                  style={{ background: SWATCH[t.id].bg, ['--sw-r' as string]: SWATCH[t.id].r }}
+                />
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <button className="btn btn-red" style={{ width: '100%' }} disabled={busy}>
         {busy ? 'ポストを立てています…' : (submitLabel ?? '無料でポストをつくる')}
       </button>
+      {dots && <p className="create-note">10秒でできます。メールも登録もいりません。</p>}
       {error && <p className="error">{error}</p>}
     </form>
   )
