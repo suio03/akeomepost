@@ -528,6 +528,21 @@ section.block { padding: 80px 0 0; }
 .notice.reply-prompt .create-card { box-shadow: none; margin: 0 auto; padding: 0; background: transparent; border: 0; }
 /* After writing: one line saying it went in, then the invitation to make one's own post. */
 .sent-row { max-width: 900px; margin: 0 auto 14px; display: flex; align-items: center; gap: 12px; background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 16px; padding: 10px 14px; color: var(--c-text); }
+.kuji-box { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px; background: var(--shu); color: #fff; font-weight: 800; font-size: 1.05rem; }
+.kuji-row .btn { flex: none; }
+.kuji { max-width: 900px; margin: 0 auto 14px; padding: 16px 18px 18px; text-align: center; color: var(--ink); background: var(--paper); border: 2px solid var(--shu); border-radius: 16px; box-shadow: 0 5px 0 rgba(0, 0, 0, 0.25); }
+.kuji p { margin: 0; }
+.kuji-kicker { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.12em; color: var(--shu-2); }
+.kuji-rank { font-size: 2.6rem; font-weight: 800; line-height: 1.25; color: var(--shu-2); }
+.kuji-word { font-size: 0.98rem; line-height: 1.6; }
+.kuji-item { margin-top: 8px !important; font-size: 0.82rem; color: var(--muted); }
+.kuji-item b { margin-left: 8px; font-size: 0.95rem; color: var(--ink); }
+.kuji-send { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
+.kuji-send .btn-ghost { color: var(--ink); border-color: rgba(31, 36, 51, 0.35); }
+.kuji.fresh { animation: kuji-in 0.5s cubic-bezier(0.2, 1.4, 0.4, 1); }
+.kuji.fresh .kuji-rank { animation: kuji-in 0.6s 0.15s cubic-bezier(0.2, 1.6, 0.4, 1) backwards; }
+@keyframes kuji-in { from { opacity: 0; transform: scale(0.8); } }
+@media (prefers-reduced-motion: reduce) { .kuji.fresh, .kuji.fresh .kuji-rank { animation: none; } }
 .sent-env { width: 34px; height: 26px; flex: none; }
 .sent-env rect { fill: var(--paper); stroke: var(--kin); stroke-width: 2; }
 .sent-env path { fill: none; stroke: #c9a45a; stroke-width: 2; }

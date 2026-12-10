@@ -5,7 +5,8 @@ import { Twinkle, seo } from '../components/Chrome'
 import { Hagaki } from '../components/Hagaki'
 import { Sticker } from '../components/Sticker'
 import { CreateForm } from '../components/CreateForm'
-import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, useSharePic, lettersStep } from '../components/Share'
+import { type Kuji, drawKuji, kujiOf, kujiText } from '../lib/kuji'
+import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, useSharePic, xHref, lettersStep } from '../components/Share'
 import {
   ApiError, ERRORS, IN_APP_NAME, api, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
   ownerUrl, postUrl, rememberOwned, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, type InApp,
@@ -711,8 +712,9 @@ function ReplyPrompt({
     ? 'ポストの持ち主がすぐに開けられます。開封されるまでは書き直せます。'
     : `${post.season}年1月1日0時にポストの持ち主が開けます。元旦までは何度でも書き直せます。`
   if (letter.replyPost) {
-    if (!justWrote) return null
+    if (!justWrote) return <KujiCard post={post} />
     return (
+      <>
       <div className="notice">
         <h2>年賀状を投函しました 💌</h2>
         <p className="muted">{sealed}</p>
@@ -721,6 +723,8 @@ function ReplyPrompt({
           自分のポストにもどる
         </Link>
       </div>
+      <KujiCard post={post} />
+      </>
     )
   }
 
@@ -755,6 +759,7 @@ function ReplyPrompt({
           {letter.opened ? '見る' : '書き直す'}
         </button>
       </div>
+      <KujiCard post={post} />
       <div className="notice reply-prompt" id="reply">
         {mine ? (
           <>
@@ -788,6 +793,66 @@ function ReplyPrompt({
         )}
       </div>
     </>
+  )
+}
+
+/**
+ * A thank-you for posting a letter: this year's おみくじ, drawn once per browser. Before the draw it is one row, so the
+ * invitation to make a post stays on the first screen; the result can be sent on with the link to this post.
+ */
+function KujiCard({ post }: { post: Post }) {
+  const [kuji, setKuji] = useState<Kuji | null>(null)
+  const [fresh, setFresh] = useState(false)
+  useEffect(() => setKuji(kujiOf(post.season)), [post.season])
+  if (!kuji) {
+    return (
+      <div className="sent-row kuji-row">
+        <span className="kuji-box" aria-hidden="true">籤</span>
+        <div className="sent-copy">
+          <b>{post.season}年のおみくじ</b>
+          <span>投函のお礼です。引けるのは1年に1回</span>
+        </div>
+        <button
+          type="button"
+          className="btn btn-gold btn-small"
+          onClick={() => {
+            const k = drawKuji(post.season)
+            track('kuji_drawn', { rank: kujiText(k).key })
+            setFresh(true)
+            setKuji(k)
+          }}
+        >
+          引く
+        </button>
+      </div>
+    )
+  }
+  const t = kujiText(kuji)
+  const owner = ownerName(post.name)
+  const text = `${post.season}年のおみくじは「${t.rank}」でした🎍 ${owner ? `${owner}の` : ''}あけおめポストに年賀状を書くと引けるよ`
+  return (
+    <div className={`kuji${fresh ? ' fresh' : ''}`} role="status">
+      <p className="kuji-kicker">{post.season}年のおみくじ</p>
+      <p className="kuji-rank">{t.rank}</p>
+      <p className="kuji-word">{t.word}</p>
+      <p className="kuji-item">ラッキーアイテム<b>{t.item}</b></p>
+      <div className="kuji-send">
+        <button
+          type="button"
+          className="btn btn-green btn-small"
+          onClick={() => { track('kuji_shared', { via: 'line', rank: t.key }); openOut(lineHref(text, shareUrl(post.id, 'line', 'kuji'))) }}
+        >
+          <span className="sh-ic">{ShareIcon.line}</span>結果をLINEで送る
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-small"
+          onClick={() => { track('kuji_shared', { via: 'x', rank: t.key }); openOut(xHref(text, shareUrl(post.id, 'x', 'kuji'))) }}
+        >
+          Xに書く
+        </button>
+      </div>
+    </div>
   )
 }
 
