@@ -14,6 +14,7 @@ import { Route as CodeRouteImport } from './routes/code'
 import { Route as MyRouteImport } from './routes/my'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
+import { Route as SendRouteImport } from './routes/send'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as PIdRouteImport } from './routes/p.$id'
 
@@ -42,6 +43,11 @@ const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
   path: '/robots.txt',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SendRoute = SendRouteImport.update({
+  id: '/send',
+  path: '/send',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TermsRoute = TermsRouteImport.update({
   id: '/terms',
   path: '/terms',
@@ -59,6 +65,7 @@ export interface FileRoutesByFullPath {
   '/my': typeof MyRoute
   '/privacy': typeof PrivacyRoute
   '/robots.txt': typeof RobotsDottxtRoute
+  '/send': typeof SendRoute
   '/terms': typeof TermsRoute
   '/p/$id': typeof PIdRoute
 }
@@ -68,6 +75,7 @@ export interface FileRoutesByTo {
   '/my': typeof MyRoute
   '/privacy': typeof PrivacyRoute
   '/robots.txt': typeof RobotsDottxtRoute
+  '/send': typeof SendRoute
   '/terms': typeof TermsRoute
   '/p/$id': typeof PIdRoute
 }
@@ -78,15 +86,31 @@ export interface FileRoutesById {
   '/my': typeof MyRoute
   '/privacy': typeof PrivacyRoute
   '/robots.txt': typeof RobotsDottxtRoute
+  '/send': typeof SendRoute
   '/terms': typeof TermsRoute
   '/p/$id': typeof PIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/code' | '/my' | '/privacy' | '/robots.txt' | '/terms' | '/p/$id'
+    | '/'
+    | '/code'
+    | '/my'
+    | '/privacy'
+    | '/robots.txt'
+    | '/send'
+    | '/terms'
+    | '/p/$id'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/code' | '/my' | '/privacy' | '/robots.txt' | '/terms' | '/p/$id'
+  to:
+    | '/'
+    | '/code'
+    | '/my'
+    | '/privacy'
+    | '/robots.txt'
+    | '/send'
+    | '/terms'
+    | '/p/$id'
   id:
     | '__root__'
     | '/'
@@ -94,6 +118,7 @@ export interface FileRouteTypes {
     | '/my'
     | '/privacy'
     | '/robots.txt'
+    | '/send'
     | '/terms'
     | '/p/$id'
   fileRoutesById: FileRoutesById
@@ -104,6 +129,7 @@ export interface RootRouteChildren {
   MyRoute: typeof MyRoute
   PrivacyRoute: typeof PrivacyRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
+  SendRoute: typeof SendRoute
   TermsRoute: typeof TermsRoute
   PIdRoute: typeof PIdRoute
 }
@@ -145,6 +171,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RobotsDottxtRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/send': {
+      id: '/send'
+      path: '/send'
+      fullPath: '/send'
+      preLoaderRoute: typeof SendRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/terms': {
       id: '/terms'
       path: '/terms'
@@ -168,6 +201,7 @@ const rootRouteChildren: RootRouteChildren = {
   MyRoute: MyRoute,
   PrivacyRoute: PrivacyRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
+  SendRoute: SendRoute,
   TermsRoute: TermsRoute,
   PIdRoute: PIdRoute,
 }

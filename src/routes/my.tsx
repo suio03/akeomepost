@@ -50,6 +50,9 @@ function My() {
         ) : (
           <p className="muted">このブラウザから出した年賀状はまだありません。</p>
         )}
+        <p style={{ marginTop: 22 }}>
+          <Link to="/send" className="btn btn-ghost btn-small">友だちに、先に年賀状を出す</Link>
+        </p>
         {mine.length === 0 && (
           <div style={{ marginTop: 30 }}>
             <CreateForm placement="my" />

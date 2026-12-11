@@ -10,7 +10,7 @@ import { type Kuji, drawKuji, kujiOf, kujiText } from '../lib/kuji'
 import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, useSharePic, xHref, lettersStep } from '../components/Share'
 import {
   ApiError, ERRORS, markRewardSeen, markSeen, rewardSeen, seenOf, IN_APP_NAME, api, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
-  ownerUrl, postUrl, rememberOwned, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, type InApp,
+  ownerUrl, postUrl, rememberOwned, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, type InApp,
 } from '../lib/client'
 import { LIMITS, REPORT_REASONS, REWARD_THEMES, THEMES, STICKERS, STICKER_ART, etoOf, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
 import { prepareImage, type Prepared } from '../lib/compressImage'
@@ -30,6 +30,8 @@ type Post = {
   letters: Letter[]; myLetter: MyLetter | null
   /** 絵馬 and ことしの一字: see YearCards. */
   wish: string | null; cheers: number; cheered: boolean; kanji: { k: string; n: number }[]; myKanji: string | null
+  /** 先に出す年賀状: set on a post made for a friend. `waiting`: the friend has not received it yet. `mine`: this visitor is its sender. */
+  gift: { waiting: boolean; mine: boolean } | null
 }
 type Opened = { id: number; from: string; sticker: string; body: string; image: string | null }
 type Modal =
@@ -44,11 +46,13 @@ type Modal =
 
 export const Route = createFileRoute('/p/$id')({
   // new: just created. from: the visitor's own post they came from to write back (返事).
+  // gift: the link a sender gave the friend this post was made for (the server picks the receiver's link card by it).
   validateSearch: (s: Record<string, unknown>) =>
     ({
       new: s.new ? 1 : undefined,
       from: typeof s.from === 'string' && /^[a-z0-9]{8}$/.test(s.from) ? s.from : undefined,
-    }) as { new?: number; from?: string },
+      gift: s.gift ? 1 : undefined,
+    }) as { new?: number; from?: string; gift?: number },
   head: () =>
     seo({
       title: 'あけおめポストに年賀状を届けよう',
@@ -80,7 +84,7 @@ function useNarrow() {
 }
 const NO_POST: Post = {
   id: '', name: '', theme: 'frost', season: 0, closed: false, isOwner: false, unlockAt: 0, deleteAt: 0, now: 0, letters: [], myLetter: null,
-  wish: null, cheers: 0, cheered: false, kanji: [], myKanji: null,
+  wish: null, cheers: 0, cheered: false, kanji: [], myKanji: null, gift: null,
 }
 
 function PostPage() {
@@ -94,6 +98,8 @@ function PostPage() {
   const [justWrote, setJustWrote] = useState(false)
   const [opening, setOpening] = useState<number | null>(null)
   const [inApp, setInApp] = useState<InApp>(null)
+  // The key in a gift link (/p/<id>?gift=1#g=<key>): the friend receives the post with it.
+  const [giftKey, setGiftKey] = useState<string | null>(null)
   const [, tick] = useState(0)
   const pic = useSharePic(post ?? NO_POST)
   const narrow = useNarrow()
@@ -128,8 +134,18 @@ function PostPage() {
       rememberOwned(id, m[1], '')
       history.replaceState(null, '', window.location.pathname + window.location.search)
     }
+    setGiftKey(window.location.hash.match(/g=([a-z0-9]{16,48})/)?.[1] ?? null)
     load()
   }, [id, load])
+
+  // The sender of a gift arrives from /send with nothing written yet: the letter form opens by itself, once.
+  const sending = !!post?.gift?.waiting && post.gift.mine
+  const asked = useRef('')
+  useEffect(() => {
+    if (!post || !sending || post.myLetter || asked.current === post.id) return
+    asked.current = post.id
+    setModal({ kind: 'write' })
+  }, [post, sending])
 
   // Countdown: redraw every 30 s, and reload the moment the post unlocks.
   const unlocked = post ? Date.now() + skew >= post.unlockAt : false
@@ -265,6 +281,85 @@ function PostPage() {
   const ask = canWrite && !unlocked && daysLeft >= 1
   const empties = Array.from({ length: slots - count })
 
+  const letterModals = (
+    <>
+      {modal?.kind === 'write' && (
+        <WriteModal
+          post={post}
+          onClose={() => setModal(null)}
+          onDone={(updated) => {
+            setModal(null)
+            if (updated) flash('書き直しました')
+            else {
+              // Writing back from my own post: link it, so the friend sees it as answered.
+              const k = search.from && search.from !== post.id ? ownerKey(search.from) : null
+              if (k && search.from) {
+                linkReply(post.id, search.from, k).then(() => { track('reply_linked', { via: 'reply' }); load() }, () => {})
+              }
+              setJustWrote(true)
+              window.scrollTo({ top: 0, behavior: 'smooth' })
+            }
+            load()
+          }}
+        />
+      )}
+      {modal?.kind === 'mine' && post.myLetter && (
+        <MineModal
+          post={post}
+          letter={post.myLetter}
+          onClose={() => setModal(null)}
+          onEdit={() => setModal({ kind: 'write' })}
+          onDeleted={() => {
+            setModal(null)
+            setJustWrote(false)
+            flash('年賀状を取り消しました')
+            load()
+          }}
+        />
+      )}
+    </>
+  )
+
+  // 先に出す年賀状, the friend's side: the post waits for them; receiving it makes it theirs.
+  if (post.gift?.waiting && !post.gift.mine && !post.isOwner && giftKey) {
+    return (
+      <GiftReceive
+        post={post}
+        giftKey={giftKey}
+        unlocked={unlocked}
+        skew={skew}
+        onDone={(k, name) => {
+          rememberOwned(post.id, k, name)
+          history.replaceState(null, '', window.location.pathname)
+          setGiftKey(null)
+          flash(unlocked ? '受け取りました。タップして開けてみよう。' : `受け取りました。${post.season}年1月1日0時に開けられます。`)
+          load()
+        }}
+      />
+    )
+  }
+  // The sender's side, until the friend has received it: write the letter, then send the link.
+  if (sending) {
+    return (
+      <div className="cal-page" data-theme={post.theme} data-role="friend">
+        <Twinkle count={30} />
+        <div className="wrap">
+          <GiftSend
+            post={post}
+            unlocked={unlocked}
+            hasDraft={hasDraft}
+            flash={flash}
+            reload={load}
+            onWrite={() => setModal({ kind: 'write' })}
+            onMine={() => setModal({ kind: 'mine' })}
+          />
+        </div>
+        {letterModals}
+        {toast && <div className="toast" role="status">{toast}</div>}
+      </div>
+    )
+  }
+
   return (
     <div className="cal-page" data-theme={post.theme} data-role={post.isOwner ? 'owner' : 'friend'}>
       <Twinkle count={30} />
@@ -321,6 +416,15 @@ function PostPage() {
           />
         )}
 
+        {giftKey && post.gift && !post.gift.waiting && !post.gift.mine && !post.isOwner && (
+          <div className="notice">
+            <h2>この年賀状は受け取りずみです</h2>
+            <p className="muted" style={{ margin: 0 }}>
+              受け取ったときのブラウザで開くと、あなたのポストとして開けます。LINEの中で受け取った人は、LINEのトークからもう一度リンクを開いてください。
+            </p>
+          </div>
+        )}
+
         {!post.isOwner && post.closed && !post.myLetter && (
           <div className="notice">
             <h2>受付は終了しました</h2>
@@ -353,6 +457,21 @@ function PostPage() {
               </button>
             </div>
           </div>
+        )}
+
+        {/* Sending first: a letter of the owner's own, to a friend who has no post yet. */}
+        {post.isOwner && !unlocked && (
+          <Link to="/send" className="sent-row gift-entry" onClick={() => track('cta_gift', { from: 'owner' })}>
+            <svg className="sent-env" viewBox="0 0 34 26" aria-hidden="true">
+              <rect x="1" y="1" width="32" height="24" rx="4" />
+              <path d="M2 3l15 11L32 3" />
+            </svg>
+            <span className="sent-copy">
+              <b>こちらから先に、年賀状を出す</b>
+              <span>ポストがない友だちにも出せます。受け取った友だちから、返事が届きます</span>
+            </span>
+            <span className="gift-go">書く ›</span>
+          </Link>
         )}
 
         {post.isOwner && <OwnerReplies postId={post.id} letters={post.letters} />}
@@ -476,40 +595,7 @@ function PostPage() {
         </div>
       </div>
 
-      {modal?.kind === 'write' && (
-        <WriteModal
-          post={post}
-          onClose={() => setModal(null)}
-          onDone={(updated) => {
-            setModal(null)
-            if (updated) flash('書き直しました')
-            else {
-              // Writing back from my own post: link it, so the friend sees it as answered.
-              const k = search.from && search.from !== post.id ? ownerKey(search.from) : null
-              if (k && search.from) {
-                linkReply(post.id, search.from, k).then(() => { track('reply_linked', { via: 'reply' }); load() }, () => {})
-              }
-              setJustWrote(true)
-              window.scrollTo({ top: 0, behavior: 'smooth' })
-            }
-            load()
-          }}
-        />
-      )}
-      {modal?.kind === 'mine' && post.myLetter && (
-        <MineModal
-          post={post}
-          letter={post.myLetter}
-          onClose={() => setModal(null)}
-          onEdit={() => setModal({ kind: 'write' })}
-          onDeleted={() => {
-            setModal(null)
-            setJustWrote(false)
-            flash('年賀状を取り消しました')
-            load()
-          }}
-        />
-      )}
+      {letterModals}
       {modal?.kind === 'open' && (
         <OpenModal
           post={post}
@@ -923,6 +1009,199 @@ function ReplyPrompt({
         )}
       </div>
     </>
+  )
+}
+
+/** The sealed card on its own, as the sender and the receiver of a gift see it. */
+function GiftCard({ from, sticker }: { from: string; sticker?: string }) {
+  return (
+    <div className="gift-card" aria-hidden="true">
+      <Hagaki from={from} sticker={sticker} />
+    </div>
+  )
+}
+
+/**
+ * 先に出す年賀状, the sender's page for a post made for a friend who has not received it yet:
+ * write the letter, then send the friend the link they receive the post with. The sender's own post, if there is one,
+ * is told to the friend, so a reply can come back.
+ */
+function GiftSend({
+  post, unlocked, hasDraft, flash, reload, onWrite, onMine,
+}: {
+  post: Post; unlocked: boolean; hasDraft: boolean; flash: (t: string) => void; reload: () => void; onWrite: () => void; onMine: () => void
+}) {
+  const to = ownerName(post.name) ?? post.name
+  const letter = post.myLetter
+  const [gift, setGift] = useState<{ g: string; to: string; at: number } | null>(null)
+  const [mine, setMine] = useState<{ id: string; k: string; name: string } | null | undefined>(undefined)
+  useEffect(() => {
+    setGift(giftOf(post.id))
+    const latest = Object.entries(owned()).sort((a, b) => b[1].at - a[1].at)[0]
+    setMine(latest ? { id: latest[0], k: latest[1].k, name: latest[1].name } : null)
+  }, [post.id])
+  // My own post goes along with the letter, so the friend can write back.
+  const linked = useRef(false)
+  useEffect(() => {
+    if (!letter || letter.replyPost || !mine || linked.current) return
+    linked.current = true
+    linkReply(post.id, mine.id, mine.k).then(() => { track('reply_linked', { via: 'gift' }); reload() }, () => {})
+  }, [post.id, letter, mine, reload])
+
+  const text = unlocked
+    ? `${to}へ年賀状を出したよ📮 このリンクから受け取って、開けてみてね`
+    : `${to}へ年賀状を出したよ📮 中身は元旦0時までのお楽しみ。このリンクから受け取ってね`
+  return (
+    <>
+      <div className="cal-head">
+        <div className="kicker">こちらから先に出す年賀状</div>
+        <h1>{to}さんへの年賀状</h1>
+        <p>
+          {!letter
+            ? `年賀状を書くと、${to}さんに届けるリンクができます。${to}さんがポストを持っていなくても大丈夫。`
+            : unlocked
+              ? `リンクを送ると、${to}さんが受け取って、すぐに開けられます。`
+              : `リンクを送ると、${to}さんが受け取れます。中身は${post.season}年1月1日0時まで開きません。`}
+        </p>
+      </div>
+      <GiftCard from={letter?.from ?? ''} sticker={letter?.sticker} />
+      {!letter ? (
+        <div className="cal-actions" style={{ marginTop: 0 }}>
+          <button type="button" className="btn btn-gold btn-main" onClick={onWrite}>
+            {hasDraft ? '書きかけの年賀状をつづける' : `${to}さんに年賀状を書く`}
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="notice gift-box">
+            <h2>{to}さんに届けよう</h2>
+            {gift ? (
+              <>
+                <p>
+                  LINEで{to}さんとのトークに送ってね。受け取った人のポストになるので、<b>{to}さんだけ</b>に送ろう。
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-green"
+                  onClick={() => { track('gift_sent', { via: 'line' }); openOut(lineHref(text, giftUrl(post.id, gift.g, 'line'))) }}
+                >
+                  <span className="sh-ic">{ShareIcon.line}</span>LINEで送る
+                </button>
+                <div className="gift-more">
+                  <button
+                    type="button"
+                    className="btn-link"
+                    onClick={() => {
+                      track('gift_sent', { via: 'copy' })
+                      copyText(`${text}\n${giftUrl(post.id, gift.g, 'copy')}`).then((ok) => flash(ok ? 'メッセージとリンクをコピーしました' : 'コピーできませんでした'))
+                    }}
+                  >
+                    リンクをコピー
+                  </button>
+                  <button type="button" className="btn-link" onClick={onMine}>
+                    年賀状を書き直す
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p style={{ margin: 0 }}>
+                届けるリンクは、この年賀状を書いたブラウザにだけ残っています。書いたときのブラウザで、このページを開いてください。
+              </p>
+            )}
+          </div>
+          {letter.replyPost ? (
+            <p className="muted-light gift-note">
+              {to}さんからの返事は、あなたのポストに届きます。<Link to="/p/$id" params={{ id: letter.replyPost }} search={{}}>自分のポストを見る</Link>
+            </p>
+          ) : mine === null ? (
+            <div className="notice reply-prompt">
+              <h2 className="invite-title">返事を受け取るポストをつくろう</h2>
+              <p className="invite-why">
+                つくっておくと、{to}さんが受け取ったときに<b>返事の年賀状</b>を書けます。リンクを送ったあとでどうぞ。
+              </p>
+              <CreateForm
+                placement="gift"
+                compact
+                dots
+                replyTo={post.id}
+                initialName={`${letter.from}のあけおめポスト`}
+                submitLabel="ポストをつくる"
+              />
+            </div>
+          ) : null}
+          <div className="cal-actions">
+            <Link to="/send" className="btn btn-ghost" onClick={() => track('cta_gift', { from: 'gift' })}>
+              ほかの友だちにも出す
+            </Link>
+          </div>
+        </>
+      )}
+    </>
+  )
+}
+
+/**
+ * 先に出す年賀状, the friend's page: a letter is waiting for them in a post made in their name.
+ * Receiving it makes the post theirs (it gets an owner key of its own); the letter opens on New Year's Day like any other.
+ */
+function GiftReceive({
+  post, giftKey, unlocked, skew, onDone,
+}: { post: Post; giftKey: string; unlocked: boolean; skew: number; onDone: (ownerKey: string, name: string) => void }) {
+  const first = post.letters[0] ?? null
+  const [name, setName] = useState(post.name)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => track('gift_opened'), [])
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      const r = await api<{ ownerKey: string; name: string }>(`/p/${post.id}/claim`, { body: { g: giftKey, w: writerKey(), name } })
+      track('gift_claimed')
+      onDone(r.ownerKey, r.name)
+    } catch (err) {
+      setError(errorText(err))
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="cal-page" data-theme={post.theme} data-role="friend">
+      <Twinkle count={30} />
+      <div className="wrap">
+        <div className="cal-head">
+          <div className="kicker">{post.season}年 {etoOf(post.season)}年の年賀状</div>
+          <h1>{first ? `${first.from}さんから、年賀状が届いています` : '年賀状のポストが届いています'}</h1>
+          <p>
+            {unlocked
+              ? '受け取ると、すぐに開けられます。'
+              : `中身は${post.season}年1月1日0時（日本時間）に開けられます。それまで、封をしたままお預かりします。`}
+          </p>
+          {post.letters.length > 1 && (
+            <div className="stats">
+              <span className="chip">{post.letters.length}通 届いています</span>
+            </div>
+          )}
+          {!unlocked && <Countdown target={post.unlockAt} skew={skew} />}
+        </div>
+        {first && <GiftCard from={first.from} sticker={first.sticker} />}
+        <form className="notice gift-box" onSubmit={submit}>
+          <h2>あなたのポストで受け取ろう</h2>
+          <p>
+            受け取ると、ここが<b>あなたのあけおめポスト</b>になります。ほかの友だちの年賀状も、同じポストに集められます。
+          </p>
+          <label className="field">
+            ポストの名前
+            <input className="input" value={name} maxLength={LIMITS.name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
+          </label>
+          <button className="btn btn-red" disabled={busy}>
+            {busy ? '受け取っています…' : '年賀状を受け取る'}
+          </button>
+          <p className="create-note">無料です。メールも登録もいりません。</p>
+          {error && <p className="error">{error}</p>}
+        </form>
+      </div>
+    </div>
   )
 }
 

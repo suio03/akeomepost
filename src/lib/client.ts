@@ -64,6 +64,21 @@ export async function linkReply(sourceId: string, postId: string, postKey: strin
   await api(`/p/${sourceId}/reply-post`, { body: { w: writerKey(), post: postId, postKey } })
 }
 
+/**
+ * 先に出す年賀状: posts this browser made for friends, with the key the friend receives each one with.
+ * Kept so the sender can send the link again until the friend has received the post.
+ */
+type Gifts = Record<string, { g: string; to: string; at: number }>
+export const giftOf = (id: string) => read<Gifts>('ap_gifts', {})[id] ?? null
+export function rememberGift(id: string, g: string, to: string) {
+  const all = read<Gifts>('ap_gifts', {})
+  all[id] = { g, to, at: Date.now() }
+  write('ap_gifts', all)
+}
+/** The link a sender gives the friend: `gift=1` picks the receiver's link card; the key rides in the hash, never sent to a server log. */
+export const giftUrl = (id: string, g: string, via: string) =>
+  `${postUrl(id)}?${new URLSearchParams({ gift: '1', utm_source: via, utm_medium: 'gift' })}#g=${g}`
+
 /** A letter being written, kept in this browser until it is posted: closing the page or a dropped connection loses nothing. */
 export type Draft = { from: string; sticker: string; body: string; at: number }
 export const draftOf = (id: string) => read<Record<string, Draft>>('ap_drafts', {})[id] ?? null
@@ -169,6 +184,10 @@ export const ERRORS: Record<string, string> = {
   bad_kanji: '漢字ひと文字で入れてください。使えない字もあります。',
   bad_tap: 'いまは押せません。ページを読み込み直してください。',
   bad_reason: '理由を選んでください。',
+  to_required: '送る相手の名前を入れてください。',
+  gift_gone: 'この年賀状は、もう受け取られています。受け取ったときのブラウザで開いてください。',
+  own_gift: 'これはあなたが出した年賀状です。リンクを相手に送ってください。',
+  bad_gift: 'このリンクでは受け取れません。送ってくれた人に、もう一度リンクを送ってもらってください。',
 }
 /** Attach (or replace) the picture on my letter in post `id`. Returns the new picture's version. */
 export async function uploadImage(id: string, file: Blob): Promise<string> {

@@ -7,19 +7,31 @@ type Env = { DB: D1Database }
 
 async function postInfo(env: Env, id: string) {
   if (!/^[a-z0-9]{8}$/.test(id)) return null
-  const post = await env.DB.prepare('SELECT id, name, season FROM posts WHERE id = ? AND hidden = 0')
-    .bind(id).first<{ id: string; name: string; season: number }>()
+  const post = await env.DB.prepare('SELECT id, name, season, gift_hash FROM posts WHERE id = ? AND hidden = 0')
+    .bind(id).first<{ id: string; name: string; season: number; gift_hash: string | null }>()
   if (!post) return null
-  const c = await env.DB.prepare('SELECT COUNT(*) n FROM letters WHERE post_id = ?').bind(id).first<{ n: number }>()
-  return { ...post, count: c?.n ?? 0 }
+  const c = await env.DB.prepare('SELECT COUNT(*) n, MIN(id) first FROM letters WHERE post_id = ?').bind(id).first<{ n: number; first: number | null }>()
+  // A post still waiting for the friend it was made for: who the first letter is from, for the link card the friend sees.
+  const from = post.gift_hash && c?.first
+    ? (await env.DB.prepare('SELECT from_name FROM letters WHERE id = ?').bind(c.first).first<{ from_name: string }>())?.from_name ?? null
+    : null
+  return { ...post, count: c?.n ?? 0, waiting: !!post.gift_hash, from }
 }
 
-export async function withShareTags(res: Response, env: Env, id: string, origin: string) {
+/** `gift`: the link is the one a sender gives the friend a post was made for (先に出す年賀状), so the card speaks to the receiver. */
+export async function withShareTags(res: Response, env: Env, id: string, origin: string, gift = false) {
   if (!(res.headers.get('content-type') ?? '').includes('text/html')) return res
   const info = await postInfo(env, id).catch(() => null)
   if (!info) return res
-  const title = `${info.name}｜あけおめポストに年賀状を届けよう`
-  const desc = isUnlocked(info.season)
+  const forReceiver = gift && info.waiting
+  const title = forReceiver
+    ? `${info.from ? `${info.from}さんから、` : ''}年賀状が届いています｜あけおめポスト`
+    : `${info.name}｜あけおめポストに年賀状を届けよう`
+  const desc = forReceiver
+    ? isUnlocked(info.season)
+      ? 'あなたあての年賀状です。受け取ると、すぐに開けられます。登録不要・無料。'
+      : `あなたあての年賀状です。${info.season}年1月1日0時に開けられます。リンクを開いて受け取ってね。登録不要・無料。`
+    : isUnlocked(info.season)
     ? `元旦を過ぎても、まだ間に合います。ひとこと年賀状を書いて投函すると、すぐ持ち主に届きます。登録不要・無料。`
     : info.count > 0
       ? `いま${info.count}通の年賀状が届いています。ひとこと書いて投函すると、${info.season}年1月1日0時にポストの持ち主が開けます。登録不要・無料。`

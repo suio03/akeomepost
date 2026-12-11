@@ -30,7 +30,7 @@ export default {
     const res = await handler.fetch(request)
     if (!url.pathname.startsWith('/p/') && url.pathname !== '/my') return res
     const post = url.pathname.match(/^\/p\/([a-z0-9]+)$/)
-    const tagged = post ? await withShareTags(res, env, post[1], url.origin) : res
+    const tagged = post ? await withShareTags(res, env, post[1], url.origin, url.searchParams.has('gift')) : res
     const out = new Response(tagged.body, tagged)
     out.headers.set('X-Robots-Tag', 'noindex')
     return out

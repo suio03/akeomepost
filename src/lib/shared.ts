@@ -83,6 +83,10 @@ export const LIMITS = {
   bodyLines: 8,
   lettersPerPost: 200,
   postsPerIpPerDay: 12,
+  /** 先に出す年賀状: posts made for friends, counted apart from one's own. */
+  giftsPerIpPerDay: 20,
+  /** The friend's name on a post made for them: short enough to be read back out of "<name>のあけおめポスト". */
+  giftTo: 12,
   lettersPerIpPerDay: 40,
   /** One picture per letter, at most this big after the browser shrinks it. */
   imageBytes: 3_000_000,

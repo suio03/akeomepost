@@ -1,8 +1,9 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 import { CreateForm } from '../components/CreateForm'
 import { Sea, Twinkle, seo } from '../components/Chrome'
 import { Hagaki } from '../components/Hagaki'
 import { Sticker } from '../components/Sticker'
+import { track } from '../lib/client'
 
 const FAQ = [
   {
@@ -195,6 +196,9 @@ function Home() {
               あけおめポストは、友だちの年賀状をひとつのポストに集めて、1月1日0時にまとめて開けるオンライン寄せ書きです。リンクを送るだけ。
             </p>
             <CreateForm placement="hero" compact />
+            <p className="hero-gift">
+              <Link to="/send" onClick={() => track('cta_gift', { from: 'hero' })}>友だちに、こちらから先に年賀状を出す ›</Link>
+            </p>
             <ul className="ticks">
               <li>無料</li>
               <li>登録・アプリ不要</li>

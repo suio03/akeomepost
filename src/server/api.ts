@@ -7,6 +7,7 @@ type Env = { DB: D1Database; IP_SALT: string; IMAGES: R2Bucket }
 type Post = {
   id: string; owner_hash: string; name: string; theme: string; season: number
   closed: number; hidden: number; created_at: number; wish: string | null
+  gift_writer: string | null; gift_hash: string | null
 }
 type Letter = {
   id: number; from_name: string; sticker: string; body: string; writer_hash: string; opened_at: number | null
@@ -73,7 +74,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     if (!name) return fail('name_required')
     if (hasContactOrLink(name)) return fail('no_links')
     if (!isTheme(body.theme)) return fail('bad_theme')
-    const recent = await env.DB.prepare('SELECT COUNT(*) n FROM posts WHERE ip_hash = ? AND created_at > ?')
+    const recent = await env.DB.prepare('SELECT COUNT(*) n FROM posts WHERE ip_hash = ? AND created_at > ? AND gift_writer IS NULL')
       .bind(ipHash, dayAgo()).first<{ n: number }>()
     if ((recent?.n ?? 0) >= LIMITS.postsPerIpPerDay) return fail('limit', 429)
     const id = randomId(8)
@@ -81,6 +82,28 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     await env.DB.prepare('INSERT INTO posts (id, owner_hash, name, theme, season, ip_hash, created_at) VALUES (?,?,?,?,?,?,?)')
       .bind(id, await sha(ownerKey), name, body.theme, seasonFor(), ipHash, Date.now()).run()
     return json({ id, ownerKey })
+  }
+
+  // POST /api/gift — 先に出す年賀状: open a post for a friend who has none. The sender then writes their letter into it
+  // like any visitor, and sends the friend a link carrying `giftKey`; the friend receives the post with it (see /claim).
+  // Until then the post has no owner: its owner key is thrown away here.
+  if (path === '/gift' && req.method === 'POST') {
+    const to = clean(body.to, LIMITS.giftTo)
+    if (!to) return fail('to_required')
+    if (hasContactOrLink(to)) return fail('no_links')
+    if (!keyOk(body.w)) return fail('bad_writer')
+    const recent = await env.DB.prepare('SELECT COUNT(*) n FROM posts WHERE ip_hash = ? AND created_at > ? AND gift_writer IS NOT NULL')
+      .bind(ipHash, dayAgo()).first<{ n: number }>()
+    if ((recent?.n ?? 0) >= LIMITS.giftsPerIpPerDay) return fail('limit', 429)
+    const id = randomId(8)
+    const giftKey = randomId(24)
+    await env.DB.prepare(
+      'INSERT INTO posts (id, owner_hash, name, theme, season, ip_hash, created_at, gift_writer, gift_hash) VALUES (?,?,?,?,?,?,?,?,?)',
+    ).bind(
+      id, await sha(randomId(24)), `${to}のあけおめポスト`, 'frost', seasonFor(), ipHash, Date.now(),
+      await sha(`w:${body.w}`), await sha(`g:${giftKey}`),
+    ).run()
+    return json({ id, giftKey })
   }
 
   const m = path.match(/^\/p\/([a-z0-9]{8})(\/.*)?$/)
@@ -126,6 +149,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       wish: post.wish, cheers: post.wish ? (cheer?.n ?? 0) : 0, cheered: !!post.wish && !!cheer?.mine,
       kanji: kanji.map((t) => ({ k: t.value, n: t.n })), myKanji: kanji.find((t) => t.mine)?.value ?? null,
       unlockAt: unlockAt(post.season), deleteAt: deleteAt(post.season), now: Date.now(),
+      // 先に出す年賀状: whether the post still waits for the friend it was made for, and whether this visitor is its sender.
+      gift: post.gift_writer ? { waiting: !!post.gift_hash, mine: writerHash === post.gift_writer } : null,
       letters: list.map((l) => ({
         id: l.id,
         from: l.from_name,
@@ -178,6 +203,20 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     ).bind(id, from, body.sticker, text, writerHash, ipHash, now, now).run()
     if (!r.meta.changes) return fail('already_written', 409)
     return json({ ok: true, id: r.meta.last_row_id })
+  }
+
+  // POST /api/p/:id/claim — the friend a post was made for receives it: the post gets a new owner key, which only they
+  // hold, and the link's key stops working. The sender cannot receive their own gift.
+  if (rest === '/claim' && req.method === 'POST') {
+    if (!post.gift_hash) return fail('gift_gone', 409)
+    if (writerHash && writerHash === post.gift_writer) return fail('own_gift', 403)
+    if (!keyOk(body.g) || (await sha(`g:${body.g}`)) !== post.gift_hash) return fail('bad_gift', 403)
+    const name = clean(body.name, LIMITS.name) || post.name
+    if (hasContactOrLink(name)) return fail('no_links')
+    const ownerKey = randomId(24)
+    const r = await env.DB.prepare('UPDATE posts SET owner_hash = ?, name = ?, gift_hash = NULL WHERE id = ? AND gift_hash = ?')
+      .bind(await sha(ownerKey), name, id, post.gift_hash).run()
+    return r.meta.changes ? json({ ownerKey, name }) : fail('gift_gone', 409)
   }
 
   // POST /api/p/:id/kanji — a visitor chooses (or changes) the character for the owner's year.
