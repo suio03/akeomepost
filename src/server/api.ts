@@ -1,5 +1,5 @@
 import {
-  IDLE_DAYS, LIMITS, clean, cleanBody, hasContactOrLink, isKanji, isReportReason, isSticker, isTheme, isUnlocked, themeNeeds, seasonEnd, seasonFor, unlockAt,
+  IDLE_DAYS, LIMITS, clean, cleanBody, hasContactOrLink, isKanji, isGreet, isReportReason, isSticker, isTheme, isTone, isUnlocked, themeNeeds, seasonEnd, seasonFor, unlockAt,
 } from '../lib/shared'
 import { sniff, stripMetadata } from './image'
 
@@ -10,7 +10,7 @@ type Post = {
   gift_writer: string | null; gift_hash: string | null; seen_at: number | null
 }
 type Letter = {
-  id: number; from_name: string; sticker: string; body: string; writer_hash: string; opened_at: number | null
+  id: number; from_name: string; sticker: string; greet: string | null; tone: string | null; body: string; writer_hash: string; opened_at: number | null
   reply_post: string | null; image: string | null
 }
 
@@ -117,7 +117,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   const writerHash = keyOk(w) ? await sha(`w:${w}`) : null
   const letters = async () =>
     (await env.DB.prepare(
-      `SELECT l.id, l.from_name, l.sticker, l.body, l.writer_hash, l.opened_at, l.image,
+      `SELECT l.id, l.from_name, l.sticker, l.greet, l.tone, l.body, l.writer_hash, l.opened_at, l.image,
         CASE WHEN p.hidden = 0 THEN l.reply_post END AS reply_post
        FROM letters l LEFT JOIN posts p ON p.id = l.reply_post WHERE l.post_id = ? ORDER BY l.id`)
       .bind(id).all<Letter>()).results
@@ -162,6 +162,9 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
         mine: l === mine,
         opened: !!l.opened_at,
         body: isOwner && l.opened_at ? l.body : null,
+        // The picture side stays a surprise like the words: the owner gets it once the letter is opened.
+        greet: (isOwner && l.opened_at) || l === mine ? l.greet : null,
+        tone: (isOwner && l.opened_at) || l === mine ? l.tone : null,
         // Before New Year the owner only learns that a picture is inside; its address comes once the letter is opened.
         hasImage: (isOwner || l === mine) && !!l.image,
         image: (isOwner && l.opened_at) || l === mine ? imageVersion(l.image) : null,
@@ -170,7 +173,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       })),
       myLetter: mine
         ? {
-            id: mine.id, from: mine.from_name, sticker: mine.sticker, body: mine.body, opened: !!mine.opened_at,
+            id: mine.id, from: mine.from_name, sticker: mine.sticker, greet: mine.greet, tone: mine.tone, body: mine.body, opened: !!mine.opened_at,
             replyPost: mine.reply_post, image: imageVersion(mine.image),
           }
         : null,
@@ -187,12 +190,15 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     if (!text) return fail('body_required')
     if (!isSticker(body.sticker)) return fail('bad_sticker')
     if (hasContactOrLink(from) || hasContactOrLink(text)) return fail('no_links')
+    // A page loaded before the picture side existed sends neither: the letter then gets the defaults (faceOf).
+    const greet = isGreet(body.greet) ? body.greet : null
+    const tone = isTone(body.tone) ? body.tone : null
     const existing = await env.DB.prepare('SELECT id, opened_at FROM letters WHERE post_id = ? AND writer_hash = ?')
       .bind(id, writerHash).first<{ id: number; opened_at: number | null }>()
     if (existing) {
       if (existing.opened_at) return fail('already_opened', 409)
-      await env.DB.prepare('UPDATE letters SET from_name = ?, sticker = ?, body = ?, updated_at = ? WHERE id = ? AND opened_at IS NULL')
-        .bind(from, body.sticker, text, Date.now(), existing.id).run()
+      await env.DB.prepare('UPDATE letters SET from_name = ?, sticker = ?, greet = ?, tone = ?, body = ?, updated_at = ? WHERE id = ? AND opened_at IS NULL')
+        .bind(from, body.sticker, greet, tone, text, Date.now(), existing.id).run()
       return json({ ok: true, id: existing.id, updated: true })
     }
     if (post.closed) return fail('closed', 403)
@@ -203,8 +209,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     if ((recent?.n ?? 0) >= LIMITS.lettersPerIpPerDay) return fail('limit', 429)
     const now = Date.now()
     const r = await env.DB.prepare(
-      'INSERT OR IGNORE INTO letters (post_id, from_name, sticker, body, writer_hash, ip_hash, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)',
-    ).bind(id, from, body.sticker, text, writerHash, ipHash, now, now).run()
+      'INSERT OR IGNORE INTO letters (post_id, from_name, sticker, greet, tone, body, writer_hash, ip_hash, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+    ).bind(id, from, body.sticker, greet, tone, text, writerHash, ipHash, now, now).run()
     if (!r.meta.changes) return fail('already_written', 409)
     return json({ ok: true, id: r.meta.last_row_id })
   }
@@ -365,10 +371,10 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     if (!Number.isInteger(lid)) return fail('bad_letter')
     await env.DB.prepare('UPDATE letters SET opened_at = ? WHERE post_id = ? AND id = ? AND opened_at IS NULL')
       .bind(Date.now(), id, lid).run()
-    const l = await env.DB.prepare('SELECT id, from_name, sticker, body, image FROM letters WHERE post_id = ? AND id = ?')
-      .bind(id, lid).first<{ id: number; from_name: string; sticker: string; body: string; image: string | null }>()
+    const l = await env.DB.prepare('SELECT id, from_name, sticker, greet, tone, body, image FROM letters WHERE post_id = ? AND id = ?')
+      .bind(id, lid).first<{ id: number; from_name: string; sticker: string; greet: string | null; tone: string | null; body: string; image: string | null }>()
     if (!l) return fail('not_found', 404)
-    return json({ letter: { id: l.id, from: l.from_name, sticker: l.sticker, body: l.body, image: imageVersion(l.image) } })
+    return json({ letter: { id: l.id, from: l.from_name, sticker: l.sticker, greet: l.greet, tone: l.tone, body: l.body, image: imageVersion(l.image) } })
   }
 
   // POST /api/p/:id/settings — the owner stops or reopens new letters (`closed`), changes the post's look (`theme`), writes the wish (`wish`), or takes a character off the board (`dropKanji`).

@@ -80,7 +80,7 @@ export const giftUrl = (id: string, g: string, via: string) =>
   `${postUrl(id)}?${new URLSearchParams({ gift: '1', utm_source: via, utm_medium: 'gift' })}#g=${g}`
 
 /** A letter being written, kept in this browser until it is posted: closing the page or a dropped connection loses nothing. */
-export type Draft = { from: string; sticker: string; body: string; at: number }
+export type Draft = { from: string; sticker: string; greet?: string; tone?: string; body: string; at: number }
 export const draftOf = (id: string) => read<Record<string, Draft>>('ap_drafts', {})[id] ?? null
 export function saveDraft(id: string, d: Omit<Draft, 'at'>) {
   const all = read<Record<string, Draft>>('ap_drafts', {})

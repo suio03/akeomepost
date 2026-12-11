@@ -3,12 +3,12 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { seo } from '../components/Chrome'
-import { Sticker } from '../components/Sticker'
+import { CardFace } from '../components/CardFace'
 import { ApiError, ERRORS, IN_APP_NAME, SITE_URL, api, errorText, externalUrl, imageUrl, inAppBrowser, ownerKey, rememberOwned, savePictures, track, type InApp } from '../lib/client'
 import { etoOf } from '../lib/shared'
 import { makeAlbumPics } from '../lib/albumPic'
 
-type Letter = { id: number; from: string; sticker: string; opened: boolean; body: string | null; image: string | null }
+type Letter = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; opened: boolean; body: string | null; image: string | null }
 type Post = {
   id: string; name: string; theme: string; season: number; isOwner: boolean
   letters: Letter[]; wish: string | null; cheers: number; kanji: { k: string; n: number }[]
@@ -76,7 +76,7 @@ function AlbumPage() {
       pics.current ??= makeAlbumPics(
         {
           name: post.name, theme: post.theme, season: post.season, kanji: post.kanji, wish: post.wish, cheers: post.cheers,
-          letters: letters.map((l) => ({ from: l.from, sticker: l.sticker, body: l.body ?? '', image: l.image ? imageUrl(post.id, l.id, l.image, { k: key }) : null })),
+          letters: letters.map((l) => ({ from: l.from, sticker: l.sticker, greet: l.greet, tone: l.tone, body: l.body ?? '', image: l.image ? imageUrl(post.id, l.id, l.image, { k: key }) : null })),
         },
         (l) => fetch(l.image!).then((r) => (r.ok ? r.blob() : null)),
         (n) => setBusy(`画像をつくっています…（${n}枚目）`),
@@ -157,12 +157,12 @@ function AlbumPage() {
         <ol className="album-letters">
           {letters.map((l) => (
             <li key={l.id} className="album-letter">
-              <div className="album-from">
-                <Sticker s={l.sticker} className="album-stk" decorative />
-                <p><b>{l.from}</b>より</p>
+              <CardFace className="album-face" sticker={l.sticker} greet={l.greet} tone={l.tone} year={post.season} />
+              <div className="album-text">
+                <p className="album-from"><b>{l.from}</b>より</p>
+                {l.body && <p className="album-body">{l.body}</p>}
               </div>
               {l.image && <img className="album-img" src={imageUrl(post.id, l.id, l.image, { k: key })} alt={`${l.from}の画像`} />}
-              {l.body && <p className="album-body">{l.body}</p>}
             </li>
           ))}
         </ol>

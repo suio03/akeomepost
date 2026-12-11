@@ -65,6 +65,37 @@ export const STICKER_ART: Record<string, { file: string; name: string }> = {
 }
 export const isSticker = (s: unknown): s is string => typeof s === 'string' && (STICKERS as readonly string[]).includes(s)
 
+/**
+ * 絵柄面: the picture side of a letter, shown when it is opened. Its picture is the letter's stamp; the writer also picks
+ * the greeting and the paper colour. The id is the stored value.
+ */
+export const GREETS = [
+  { id: 'akeome', label: 'あけおめ', text: 'あけましておめでとう！' },
+  { id: 'kinga', label: '謹賀新年', text: '謹賀新年' },
+  { id: 'yoroshiku', label: '今年もよろしく', text: '今年もよろしく' },
+  { id: 'hny', label: 'HAPPY NEW YEAR', text: 'HAPPY NEW YEAR' },
+] as const
+/** `fg` is the small text on `bg`, `accent` the greeting. */
+export const TONES = [
+  { id: 'shu', label: '朱', bg: '#c2421f', fg: '#fff5e6', accent: '#ffffff' },
+  { id: 'momo', label: '桃', bg: '#f4b8ae', fg: '#1f2433', accent: '#1f2433' },
+  { id: 'ai', label: '藍', bg: '#22355e', fg: '#f6f1e7', accent: '#ebb84a' },
+  { id: 'washi', label: '和紙', bg: '#f6f1e7', fg: '#1f2433', accent: '#c2421f' },
+  { id: 'kin', label: '金', bg: '#ebb84a', fg: '#22355e', accent: '#22355e' },
+] as const
+export type Greet = (typeof GREETS)[number]
+export type Tone = (typeof TONES)[number]
+export const isGreet = (g: unknown): g is Greet['id'] => GREETS.some((x) => x.id === g)
+export const isTone = (t: unknown): t is Tone['id'] => TONES.some((x) => x.id === t)
+/** A letter's picture side. Letters written before it existed chose neither: they get the first greeting and a colour that follows their stamp. */
+export function faceOf(l: { sticker: string; greet?: string | null; tone?: string | null }): { greet: Greet; tone: Tone } {
+  const i = (STICKERS as readonly string[]).indexOf(l.sticker)
+  return {
+    greet: GREETS.find((x) => x.id === l.greet) ?? GREETS[0],
+    tone: TONES.find((x) => x.id === l.tone) ?? TONES[Math.max(i, 0) % TONES.length],
+  }
+}
+
 /** ことしの一字: the characters offered to a friend to sum up the owner's year. They may also type one of their own. */
 export const KANJI = ['笑', '楽', '優', '輝', '挑', '忙', '旅', '食', '推', '愛', '学', '癒'] as const
 /** Characters refused as a typed choice: the choice is anonymous and shown to every visitor, so insults and ill omens stay out. */

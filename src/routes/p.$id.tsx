@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { Twinkle, seo } from '../components/Chrome'
 import { Hagaki } from '../components/Hagaki'
 import { Sticker } from '../components/Sticker'
+import { CardFace } from '../components/CardFace'
 import { CreateForm, SWATCH } from '../components/CreateForm'
 import { YearCards } from '../components/YearCards'
 import { type Kuji, drawKuji, kujiOf, kujiText } from '../lib/kuji'
@@ -12,18 +13,20 @@ import {
   ApiError, ERRORS, markRewardSeen, markSeen, rewardSeen, seenOf, IN_APP_NAME, api, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
   ownerUrl, postUrl, rememberOwned, savePictures, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, type InApp,
 } from '../lib/client'
-import { LIMITS, REPORT_REASONS, REWARD_THEMES, THEMES, STICKERS, STICKER_ART, etoOf, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
+import { GREETS, LIMITS, REPORT_REASONS, REWARD_THEMES, THEMES, TONES, STICKERS, STICKER_ART, etoOf, faceOf, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
 import { prepareImage, type Prepared } from '../lib/compressImage'
 import { makeArtPic } from '../lib/sharePic'
 
 type Letter = {
   id: number; from: string; sticker: string; mine: boolean; opened: boolean; body: string | null
+  /** 絵柄面: the greeting and paper colour of the picture side, with the words. Null on older letters (faceOf fills in). */
+  greet: string | null; tone: string | null
   /** Owner only: the writer's own post, if they shared it, and whether this browser already wrote back. */
   replyPost: string | null; replied: boolean
   /** Owner and writer only: a picture is inside. `image` is its version, once the owner may see it. */
   hasImage: boolean; image: string | null
 }
-type MyLetter = { id: number; from: string; sticker: string; body: string; opened: boolean; replyPost: string | null; image: string | null }
+type MyLetter = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; body: string; opened: boolean; replyPost: string | null; image: string | null }
 type Post = {
   id: string; name: string; theme: string; season: number; closed: boolean; isOwner: boolean
   unlockAt: number; seasonEnd: number; now: number
@@ -33,7 +36,7 @@ type Post = {
   /** 先に出す年賀状: set on a post made for a friend. `waiting`: the friend has not received it yet. `mine`: this visitor is its sender. */
   gift: { waiting: boolean; mine: boolean } | null
 }
-type Opened = { id: number; from: string; sticker: string; body: string; image: string | null }
+type Opened = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; body: string; image: string | null }
 type Modal =
   | { kind: 'write' }
   | { kind: 'mine' }
@@ -238,7 +241,7 @@ function PostPage() {
     }
     if (opening !== null) return
     if (l.opened && l.body) {
-      setModal({ kind: 'open', letter: { id: l.id, from: l.from, sticker: l.sticker, body: l.body, image: l.image } })
+      setModal({ kind: 'open', letter: { id: l.id, from: l.from, sticker: l.sticker, greet: l.greet, tone: l.tone, body: l.body, image: l.image } })
       return
     }
     // The card swings open while the letter is fetched; the letter shows once both are done.
@@ -1428,8 +1431,10 @@ function OwnerTools({ post, flash, reload, onLook }: { post: Post; flash: (t: st
   )
 }
 
-function ModalFrame({ children, onClose, sticker, full, backRef }: {
+function ModalFrame({ children, onClose, sticker, center, full, backRef }: {
   children: React.ReactNode; onClose: () => void; sticker?: string
+  /** A letter being read: centred, like the sheets that carry a sticker. */
+  center?: boolean
   /** Phones: a full-screen page with a fixed footer instead of a bottom sheet. */
   full?: boolean; backRef?: React.Ref<HTMLDivElement>
 }) {
@@ -1440,7 +1445,7 @@ function ModalFrame({ children, onClose, sticker, full, backRef }: {
   }, [onClose])
   return (
     <div className="modal-back" ref={backRef} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal${sticker ? ' has-stk' : ''}${full ? ' full' : ''}`} role="dialog" aria-modal="true">
+      <div className={`modal${sticker ? ' has-stk' : ''}${sticker || center ? ' ctr' : ''}${full ? ' full' : ''}`} role="dialog" aria-modal="true">
         {sticker && (
           <div className="big-sticker">
             <Sticker s={sticker} />
@@ -1469,6 +1474,10 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
   const [sticker, setSticker] = useState<string>(
     kept && isSticker(kept.sticker) ? kept.sticker : mine && isSticker(mine.sticker) ? mine.sticker : STICKERS[0],
   )
+  // The picture side: a draft's choice first, then the letter's own (an older letter's defaults).
+  const [face] = useState(() => (mine ? faceOf(mine) : null))
+  const [greet, setGreet] = useState<string>(GREETS.find((g) => g.id === kept?.greet)?.id ?? face?.greet.id ?? GREETS[0].id)
+  const [tone, setTone] = useState<string>(TONES.find((t) => t.id === kept?.tone)?.id ?? face?.tone.id ?? TONES[0].id)
   const [body, setBody] = useState(kept?.body ?? mine?.body ?? '')
   const [pick, setPick] = useState<Pick>(
     mine?.image ? { kind: 'sent', url: imageUrl(post.id, mine.id, mine.image, { w: writerKey() }) } : null,
@@ -1484,10 +1493,10 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
   // Kept in this browser as it is typed, until it is posted.
   useEffect(() => {
     if (posted.current) return
-    const same = mine && mine.body === body && mine.from === from && mine.sticker === sticker
+    const same = mine && mine.body === body && mine.from === from && mine.sticker === sticker && face?.greet.id === greet && face?.tone.id === tone
     if (!body.trim() || same) forgetDraft(post.id)
-    else saveDraft(post.id, { from, sticker, body })
-  }, [post.id, mine, from, sticker, body])
+    else saveDraft(post.id, { from, sticker, greet, tone, body })
+  }, [post.id, mine, face, from, sticker, greet, tone, body])
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -1500,7 +1509,7 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
     const alive = () => open.current
     try {
       const r = await sendPatiently(
-        () => api<{ updated?: boolean }>(`/p/${post.id}/letter`, { body: { w: writerKey(), from, sticker, body } }),
+        () => api<{ updated?: boolean }>(`/p/${post.id}/letter`, { body: { w: writerKey(), from, sticker, greet, tone, body } }),
         wait, alive,
       )
       saved = true
@@ -1512,7 +1521,7 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
       rememberWritten(post.id, post.name)
       // A first try can arrive while its answer is lost: the next one then comes back as a rewrite of a letter that is new.
       const updated = !!r.updated && !!mine
-      track(updated ? 'letter_edited' : 'letter_written', { sticker: STICKER_ART[sticker]?.file ?? 'other', image: pick ? 1 : 0 })
+      track(updated ? 'letter_edited' : 'letter_written', { sticker: STICKER_ART[sticker]?.file ?? 'other', greet, tone, image: pick ? 1 : 0 })
       if (tries) track('letter_retried', { tries })
       onDone(updated)
     } catch (err) {
@@ -1595,13 +1604,33 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
           </div>
           <div className="counter">{body.length}/{LIMITS.body}</div>
           <div className="field">
-            <b>切手</b>
+            <b>切手 <span className="hint">（絵柄にもなります）</span></b>
             <div className="sticker-grid" ref={stamps}>
               {STICKERS.map((s) => (
                 <button type="button" key={s} aria-pressed={sticker === s} onClick={() => setSticker(s)} aria-label={`スタンプ：${STICKER_ART[s]?.name ?? s}`}>
                   <Sticker s={s} decorative />
                 </button>
               ))}
+            </div>
+          </div>
+          <div className="field">
+            <b>絵柄 <span className="hint">（開けたときに出る面）</span></b>
+            <div className="face-pick">
+              <CardFace sticker={sticker} greet={greet} tone={tone} from={from.trim()} year={post.season} />
+              <div className="face-opts">
+                <div className="face-greets" role="group" aria-label="賀詞">
+                  {GREETS.map((g) => (
+                    <button type="button" key={g.id} aria-pressed={greet === g.id} onClick={() => setGreet(g.id)}>
+                      {g.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="face-tones" role="group" aria-label="色">
+                  {TONES.map((t) => (
+                    <button type="button" key={t.id} aria-pressed={tone === t.id} onClick={() => setTone(t.id)} aria-label={`色：${t.label}`} style={{ background: t.bg }} />
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
           <ImageField pick={pick} setPick={setPick} disabled={busy} />
@@ -1684,9 +1713,10 @@ function MineModal({
   const [error, setError] = useState('')
   const [confirm, setConfirm] = useState(false)
   return (
-    <ModalFrame onClose={onClose} sticker={letter.sticker}>
+    <ModalFrame onClose={onClose} center>
       <p className="modal-kicker">{post.name}へ</p>
       <h2>あなたの年賀状</h2>
+      <CardFace className="letter-face" sticker={letter.sticker} greet={letter.greet} tone={letter.tone} from={letter.from} year={post.season} />
       {letter.image && (
         <img className="letter-img" src={imageUrl(post.id, letter.id, letter.image, { w: writerKey() })} alt="添えた画像" />
       )}
@@ -1788,9 +1818,10 @@ function OpenModal({
     return <LetterReport post={post} letter={letter} onBack={() => setReporting(false)} onDone={() => { onClose(); flash('報告しました。この年賀状はポストから消えました。') }} />
   }
   return (
-    <ModalFrame onClose={onClose} sticker={letter.sticker}>
+    <ModalFrame onClose={onClose} center>
       <p className="modal-kicker">謹賀新年</p>
       <h2>{letter.from}さんから</h2>
+      <CardFace className="letter-face" sticker={letter.sticker} greet={letter.greet} tone={letter.tone} from={letter.from} year={post.season} />
       {src && (
         <>
           <a href={src} target="_blank" rel="noopener" className="letter-img-link" aria-label="画像を大きく表示">
