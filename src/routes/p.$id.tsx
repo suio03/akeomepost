@@ -9,7 +9,7 @@ import { YearCards } from '../components/YearCards'
 import { type Kuji, drawKuji, kujiOf, kujiText } from '../lib/kuji'
 import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, useSharePic, xHref, lettersStep } from '../components/Share'
 import {
-  ApiError, ERRORS, markRewardSeen, rewardSeen, IN_APP_NAME, api, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
+  ApiError, ERRORS, markRewardSeen, markSeen, rewardSeen, seenOf, IN_APP_NAME, api, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
   ownerUrl, postUrl, rememberOwned, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, type InApp,
 } from '../lib/client'
 import { LIMITS, REPORT_REASONS, REWARD_THEMES, THEMES, STICKERS, STICKER_ART, etoOf, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
@@ -142,17 +142,6 @@ function PostPage() {
     return () => window.clearInterval(t)
   }, [post, skew, unlocked, load])
 
-  if (error) {
-    return (
-      <div className="narrow loading">
-        <h1>ポストが見つかりません</h1>
-        <p>{error}</p>
-        <Link to="/" className="btn btn-red">
-          自分のあけおめポストをつくる
-        </Link>
-      </div>
-    )
-  }
   // An owner coming back to a post that has passed 5, 10 or 20 letters is told once about the look it opened.
   const held = post?.letters.length ?? 0
   useEffect(() => {
@@ -164,6 +153,29 @@ function PostPage() {
     track('reward_shown', { theme: top.id })
     setModal({ kind: 'reward', id: top.id })
   }, [post?.id, post?.isOwner, post?.theme, held, modal])
+
+  // What arrived since the owner last looked at this post in this browser: shown for this visit, then counted as seen.
+  const [news, setNews] = useState<{ ids: number[]; kanji: number; cheers: number } | null>(null)
+  const newsFor = useRef('')
+  useEffect(() => {
+    if (!post?.isOwner) return
+    const votes = post.kanji.reduce((n, x) => n + x.n, 0)
+    if (newsFor.current !== post.id) {
+      newsFor.current = post.id
+      const seen = seenOf(post.id)
+      const n = seen && {
+        ids: post.letters.filter((l) => l.id > seen.letter).map((l) => l.id),
+        kanji: Math.max(0, votes - seen.kanji),
+        cheers: Math.max(0, post.cheers - seen.cheers),
+      }
+      if (n && (n.ids.length || n.kanji || n.cheers)) {
+        setNews(n)
+        track('news_shown', { letters: lettersStep(n.ids.length), kanji: n.kanji > 0, cheers: n.cheers > 0 })
+      } else setNews(null)
+    }
+    markSeen(post.id, { letter: Math.max(0, ...post.letters.map((l) => l.id)), kanji: votes, cheers: post.cheers })
+  }, [post])
+  const jump = (sel: string) => document.querySelector(sel)?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' })
 
   async function wear(theme: string, from: string) {
     if (!post) return
@@ -178,6 +190,17 @@ function PostPage() {
     }
   }
 
+  if (error) {
+    return (
+      <div className="narrow loading">
+        <h1>ポストが見つかりません</h1>
+        <p>{error}</p>
+        <Link to="/" className="btn btn-red">
+          自分のあけおめポストをつくる
+        </Link>
+      </div>
+    )
+  }
   if (!post) return <div className="cal-page"><div className="loading">ポストを開けています…</div></div>
 
   const count = post.letters.length
@@ -267,6 +290,15 @@ function PostPage() {
           </p>
           <div className="stats">
             <span className="chip">{count}通 届いています</span>
+            {news && news.ids.length > 0 && (
+              <button type="button" className="chip chip-new" onClick={() => jump('.stage')}>新しく<b>{news.ids.length}</b>通</button>
+            )}
+            {news && news.kanji > 0 && (
+              <button type="button" className="chip chip-new" onClick={() => jump('.year-cards')}>一字 <b>+{news.kanji}</b></button>
+            )}
+            {news && news.cheers > 0 && (
+              <button type="button" className="chip chip-new" onClick={() => jump('.year-cards')}>応援 <b>+{news.cheers}</b></button>
+            )}
             {ask && <span className="chip chip-days">元旦まで あと<b>{daysLeft}</b>日</span>}
             {post.isOwner && unlocked && count > 0 && <span className="chip">開封 {count - unopened.length}/{count}</span>}
             {post.isOwner && withPics > 0 && <span className="chip chip-pic">{PICTURE}絵入り {withPics}通</span>}
@@ -338,6 +370,7 @@ function PostPage() {
               l={l}
               paint={PAINT[i % 6]}
               isOwner={post.isOwner}
+              fresh={!!news?.ids.includes(l.id)}
               ready={post.isOwner && unlocked && !l.opened}
               opening={opening === l.id}
               onClick={() => clickLetter(l)}
@@ -669,15 +702,16 @@ const PLUS = (
 
 /** One letter: a 年賀はがき with the sender's sticker as its stamp. Opening swings the card away like a door. */
 function Envelope({
-  l, paint, isOwner, ready, opening, onClick,
-}: { l: Letter; paint: string; isOwner: boolean; ready: boolean; opening: boolean; onClick: () => void }) {
+  l, paint, isOwner, fresh, ready, opening, onClick,
+}: { l: Letter; paint: string; isOwner: boolean; fresh: boolean; ready: boolean; opening: boolean; onClick: () => void }) {
   const open = isOwner && ((l.opened && !!l.body) || opening)
   const cls = ['door', paint, 'filled']
   if (open) cls.push('open')
   else if (ready) cls.push('ready')
   if (l.mine) cls.push('mine')
+  if (fresh && !open) cls.push('fresh')
   const label = `${l.from}さんの年賀状${l.hasImage ? '・絵入り' : ''}${open ? '（開封済み）' : ready ? '（開封できます）' : '（封をしています）'}`
-  const tag = l.mine ? 'あなた' : ready && !opening ? '開けて！' : ''
+  const tag = l.mine ? 'あなた' : ready && !opening ? '開けて！' : fresh ? '新着' : ''
   return (
     <button type="button" className={cls.join(' ')} onClick={onClick} aria-label={label}>
       <span className="door-in">

@@ -88,6 +88,15 @@ export function markRewardSeen(id: string, at: number) {
   write('ap_rewards', all)
 }
 
+/** What an owner had on a post when this browser last showed it: the newest letter's id, the characters chosen, the cheers. */
+export type Seen = { letter: number; kanji: number; cheers: number }
+export const seenOf = (id: string) => read<Record<string, Seen>>('ap_seen', {})[id] ?? null
+export function markSeen(id: string, s: Seen) {
+  const all = read<Record<string, Seen>>('ap_seen', {})
+  all[id] = s
+  write('ap_seen', all)
+}
+
 export const lastFrom = () => read<string>('ap_from', '')
 export const saveFrom = (s: string) => write('ap_from', s)
 
