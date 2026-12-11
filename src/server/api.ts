@@ -1,12 +1,12 @@
 import {
-  LIMITS, clean, cleanBody, deleteAt, hasContactOrLink, isReportReason, isSticker, isTheme, isUnlocked, themeNeeds, seasonFor, unlockAt,
+  LIMITS, clean, cleanBody, deleteAt, hasContactOrLink, isKanji, isReportReason, isSticker, isTheme, isUnlocked, themeNeeds, seasonFor, unlockAt,
 } from '../lib/shared'
 import { sniff, stripMetadata } from './image'
 
 type Env = { DB: D1Database; IP_SALT: string; IMAGES: R2Bucket }
 type Post = {
   id: string; owner_hash: string; name: string; theme: string; season: number
-  closed: number; hidden: number; created_at: number
+  closed: number; hidden: number; created_at: number; wish: string | null
 }
 type Letter = {
   id: number; from_name: string; sticker: string; body: string; writer_hash: string; opened_at: number | null
@@ -115,8 +115,16 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       ).bind(writerHash, ...ids).all<{ post_id: string }>()
       for (const x of r.results) replied.add(x.post_id)
     }
+    // One-tap answers: the characters chosen for the owner's year, and cheers for the wish.
+    const taps = (await env.DB.prepare(
+      'SELECT kind, value, COUNT(*) n, SUM(writer_hash = ?) mine FROM taps WHERE post_id = ? GROUP BY kind, value',
+    ).bind(writerHash ?? '', id).all<{ kind: string; value: string; n: number; mine: number }>()).results
+    const kanji = taps.filter((t) => t.kind === 'kanji').sort((a, b) => b.n - a.n)
+    const cheer = taps.find((t) => t.kind === 'cheer')
     return json({
       id: post.id, name: post.name, theme: post.theme, season: post.season, closed: !!post.closed, isOwner,
+      wish: post.wish, cheers: post.wish ? (cheer?.n ?? 0) : 0, cheered: !!post.wish && !!cheer?.mine,
+      kanji: kanji.map((t) => ({ k: t.value, n: t.n })), myKanji: kanji.find((t) => t.mine)?.value ?? null,
       unlockAt: unlockAt(post.season), deleteAt: deleteAt(post.season), now: Date.now(),
       letters: list.map((l) => ({
         id: l.id,
@@ -170,6 +178,24 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     ).bind(id, from, body.sticker, text, writerHash, ipHash, now, now).run()
     if (!r.meta.changes) return fail('already_written', 409)
     return json({ ok: true, id: r.meta.last_row_id })
+  }
+
+  // POST /api/p/:id/kanji — a visitor chooses (or changes) the character for the owner's year.
+  // POST /api/p/:id/cheer — a visitor cheers the owner's wish. One of each per visitor.
+  if ((rest === '/kanji' || rest === '/cheer') && req.method === 'POST') {
+    if (!writerHash) return fail('bad_writer')
+    if (isOwner) return fail('own_post', 403)
+    const kind = rest.slice(1)
+    if (kind === 'kanji' && !isKanji(body.kanji)) return fail('bad_kanji')
+    if (kind === 'cheer' && !post.wish) return fail('bad_tap')
+    const recent = await env.DB.prepare('SELECT COUNT(*) n FROM taps WHERE ip_hash = ? AND created_at > ?')
+      .bind(ipHash, dayAgo()).first<{ n: number }>()
+    if ((recent?.n ?? 0) >= LIMITS.tapsPerIpPerDay) return fail('limit', 429)
+    await env.DB.prepare(
+      `INSERT INTO taps (post_id, writer_hash, kind, value, ip_hash, created_at) VALUES (?,?,?,?,?,?)
+       ON CONFLICT (post_id, writer_hash, kind) DO UPDATE SET value = excluded.value`,
+    ).bind(id, writerHash, kind, kind === 'kanji' ? body.kanji : '', ipHash, Date.now()).run()
+    return json({ ok: true })
   }
 
   // PUT /api/p/:id/letter/image — the writer attaches one picture to their sealed letter (or replaces it).
@@ -302,7 +328,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     return json({ letter: { id: l.id, from: l.from_name, sticker: l.sticker, body: l.body, image: imageVersion(l.image) } })
   }
 
-  // POST /api/p/:id/settings — the owner stops or reopens new letters (`closed`), or changes the post's look (`theme`).
+  // POST /api/p/:id/settings — the owner stops or reopens new letters (`closed`), changes the post's look (`theme`), writes the wish (`wish`), or takes a character off the board (`dropKanji`).
   if (rest === '/settings' && req.method === 'POST') {
     if (!isOwner) return fail('forbidden', 403)
     if ('closed' in body) await env.DB.prepare('UPDATE posts SET closed = ? WHERE id = ?').bind(body.closed ? 1 : 0, id).run()
@@ -316,6 +342,21 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       }
       await env.DB.prepare('UPDATE posts SET theme = ? WHERE id = ?').bind(body.theme, id).run()
     }
+    // ことしの一字: the owner takes one character off the board, whoever chose it.
+    if (typeof body.dropKanji === 'string') {
+      await env.DB.prepare("DELETE FROM taps WHERE post_id = ? AND kind = 'kanji' AND value = ?").bind(id, body.dropKanji).run()
+    }
+    // 絵馬: the owner's wish for the year; empty takes it down. Cheers belong to the wish they were given to.
+    if ('wish' in body) {
+      const wish = clean(body.wish, LIMITS.wish)
+      if (hasContactOrLink(wish)) return fail('no_links')
+      if (wish !== (post.wish ?? '')) {
+        await env.DB.batch([
+          env.DB.prepare('UPDATE posts SET wish = ? WHERE id = ?').bind(wish || null, id),
+          env.DB.prepare("DELETE FROM taps WHERE post_id = ? AND kind = 'cheer'").bind(id),
+        ])
+      }
+    }
     return json({ ok: true })
   }
 
@@ -326,6 +367,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     await env.DB.batch([
       env.DB.prepare('DELETE FROM letters WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM reports WHERE post_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM taps WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM posts WHERE id = ?').bind(id),
     ])
     return json({ ok: true })
@@ -353,7 +395,7 @@ export async function cleanup(env: Env) {
   // Newest season already past its deletion date.
   let cutoff = seasonFor(now)
   while (deleteAt(cutoff) > now) cutoff--
-  // 3 queries per post; stay well inside the per-invocation query limit.
+  // 4 queries per post; stay well inside the per-invocation query limit.
   const BATCH = 250
   const old = await env.DB.prepare('SELECT id FROM posts WHERE season <= ? LIMIT ?').bind(cutoff, BATCH).all<{ id: string }>()
   for (const { id } of old.results) {
@@ -361,6 +403,7 @@ export async function cleanup(env: Env) {
     await env.DB.batch([
       env.DB.prepare('DELETE FROM letters WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM reports WHERE post_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM taps WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM posts WHERE id = ?').bind(id),
     ])
   }

@@ -65,8 +65,19 @@ export const STICKER_ART: Record<string, { file: string; name: string }> = {
 }
 export const isSticker = (s: unknown): s is string => typeof s === 'string' && (STICKERS as readonly string[]).includes(s)
 
+/** ことしの一字: the characters offered to a friend to sum up the owner's year. They may also type one of their own. */
+export const KANJI = ['笑', '楽', '優', '輝', '挑', '忙', '旅', '食', '推', '愛', '学', '癒'] as const
+/** Characters refused as a typed choice: the choice is anonymous and shown to every visitor, so insults and ill omens stay out. */
+const KANJI_BARRED = new Set('死殺醜臭嫌糞屎尿呪恨憎悪鬱汚穢屑滓愚鈍痴淫姦娼奴豚婆爺禿肥太毒邪罪犯敗弱獄鬼魔怨葬墓骸屍殴虐辱蔑卑劣賤賎惨嘘偽狂凶厄災滅亡廃腐糞下低貧乏')
+/** Exactly one kanji, and not a barred one. */
+export const isKanji = (k: unknown): k is string =>
+  typeof k === 'string' && [...k].length === 1 && /^\p{Script=Han}$/u.test(k) && !KANJI_BARRED.has(k)
+
 export const LIMITS = {
   name: 30,
+  /** 絵馬: the owner's wish. */
+  wish: 40,
+  tapsPerIpPerDay: 300,
   from: 20,
   body: 200,
   bodyLines: 8,

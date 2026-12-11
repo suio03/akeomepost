@@ -5,6 +5,7 @@ import { Twinkle, seo } from '../components/Chrome'
 import { Hagaki } from '../components/Hagaki'
 import { Sticker } from '../components/Sticker'
 import { CreateForm, SWATCH } from '../components/CreateForm'
+import { YearCards } from '../components/YearCards'
 import { type Kuji, drawKuji, kujiOf, kujiText } from '../lib/kuji'
 import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, useSharePic, xHref, lettersStep } from '../components/Share'
 import {
@@ -27,6 +28,8 @@ type Post = {
   id: string; name: string; theme: string; season: number; closed: boolean; isOwner: boolean
   unlockAt: number; deleteAt: number; now: number
   letters: Letter[]; myLetter: MyLetter | null
+  /** 絵馬 and ことしの一字: see YearCards. */
+  wish: string | null; cheers: number; cheered: boolean; kanji: { k: string; n: number }[]; myKanji: string | null
 }
 type Opened = { id: number; from: string; sticker: string; body: string; image: string | null }
 type Modal =
@@ -77,6 +80,7 @@ function useNarrow() {
 }
 const NO_POST: Post = {
   id: '', name: '', theme: 'frost', season: 0, closed: false, isOwner: false, unlockAt: 0, deleteAt: 0, now: 0, letters: [], myLetter: null,
+  wish: null, cheers: 0, cheered: false, kanji: [], myKanji: null,
 }
 
 function PostPage() {
@@ -383,6 +387,8 @@ function PostPage() {
             </button>
           </div>
         )}
+
+        <YearCards post={post} owner={owner} flash={flash} reload={load} />
 
         {/* Owner on a phone: sending the link stays in reach while looking over the cards. */}
         {post.isOwner && !unlocked && (

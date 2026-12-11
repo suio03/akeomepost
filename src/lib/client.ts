@@ -157,6 +157,8 @@ export const ERRORS: Record<string, string> = {
   image_blocked: 'このネットワークからは画像を送れません。',
   image_read: 'この画像は読み込めませんでした。別の画像を選んでください。',
   theme_locked: 'この着せかえは、年賀状がもう少し届くと使えます。',
+  bad_kanji: '漢字ひと文字で入れてください。使えない字もあります。',
+  bad_tap: 'いまは押せません。ページを読み込み直してください。',
   bad_reason: '理由を選んでください。',
 }
 /** Attach (or replace) the picture on my letter in post `id`. Returns the new picture's version. */
