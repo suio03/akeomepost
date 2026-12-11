@@ -1,5 +1,5 @@
 import {
-  LIMITS, clean, cleanBody, deleteAt, hasContactOrLink, isKanji, isReportReason, isSticker, isTheme, isUnlocked, themeNeeds, seasonFor, unlockAt,
+  IDLE_DAYS, LIMITS, clean, cleanBody, hasContactOrLink, isKanji, isReportReason, isSticker, isTheme, isUnlocked, themeNeeds, seasonEnd, seasonFor, unlockAt,
 } from '../lib/shared'
 import { sniff, stripMetadata } from './image'
 
@@ -7,7 +7,7 @@ type Env = { DB: D1Database; IP_SALT: string; IMAGES: R2Bucket }
 type Post = {
   id: string; owner_hash: string; name: string; theme: string; season: number
   closed: number; hidden: number; created_at: number; wish: string | null
-  gift_writer: string | null; gift_hash: string | null
+  gift_writer: string | null; gift_hash: string | null; seen_at: number | null
 }
 type Letter = {
   id: number; from_name: string; sticker: string; body: string; writer_hash: string; opened_at: number | null
@@ -125,6 +125,10 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
 
   // GET /api/p/:id — the post as this visitor may see it. Bodies only reach the owner, and only once opened.
   if (rest === '' && req.method === 'GET') {
+    // The owner's visits keep the post: see cleanup(). Written at most once a day.
+    if (isOwner && (post.seen_at ?? 0) < dayAgo()) {
+      await env.DB.prepare('UPDATE posts SET seen_at = ? WHERE id = ?').bind(Date.now(), id).run()
+    }
     const list = await letters()
     const mine = writerHash ? list.find((l) => l.writer_hash === writerHash) : undefined
     // Owner: which friends' posts this browser has already written back to.
@@ -148,7 +152,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       id: post.id, name: post.name, theme: post.theme, season: post.season, closed: !!post.closed, isOwner,
       wish: post.wish, cheers: post.wish ? (cheer?.n ?? 0) : 0, cheered: !!post.wish && !!cheer?.mine,
       kanji: kanji.map((t) => ({ k: t.value, n: t.n })), myKanji: kanji.find((t) => t.mine)?.value ?? null,
-      unlockAt: unlockAt(post.season), deleteAt: deleteAt(post.season), now: Date.now(),
+      unlockAt: unlockAt(post.season), seasonEnd: seasonEnd(post.season), now: Date.now(),
       // 先に出す年賀状: whether the post still waits for the friend it was made for, and whether this visitor is its sender.
       gift: post.gift_writer ? { waiting: !!post.gift_hash, mine: writerHash === post.gift_writer } : null,
       letters: list.map((l) => ({
@@ -335,7 +339,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     return r.meta.changes ? json({ ok: true }) : fail('not_found', 404)
   }
 
-  // DELETE /api/p/:id/letters/:lid — the writer takes back a sealed letter, or the owner removes any.
+  // DELETE /api/p/:id/letters/:lid — the writer takes back their letter (also after it was opened), or the owner removes any.
   const del = rest.match(/^\/letters\/(\d{1,10})$/)
   if (del && req.method === 'DELETE') {
     const lid = Number(del[1])
@@ -346,9 +350,9 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     }
     if (!writerHash) return fail('forbidden', 403)
     const gone = await env.DB.prepare(
-      'DELETE FROM letters WHERE post_id = ? AND id = ? AND writer_hash = ? AND opened_at IS NULL RETURNING image',
+      'DELETE FROM letters WHERE post_id = ? AND id = ? AND writer_hash = ? RETURNING image',
     ).bind(id, lid, writerHash).first<{ image: string | null }>()
-    if (!gone) return fail('cannot_delete', 409)
+    if (!gone) return fail('not_found', 404)
     await dropImages(env, [gone.image])
     return json({ ok: true })
   }
@@ -428,15 +432,16 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   return fail('not_found', 404)
 }
 
-/** Daily cron: from February 1 (Japan time) of a post's New Year, delete it with its letters, in capped batches. */
+/**
+ * Daily cron: delete, with its letters, every post whose owner has not opened it for IDLE_DAYS (a post never opened by
+ * an owner counts from the day it was made). In capped batches.
+ */
 export async function cleanup(env: Env) {
   const now = Date.now()
-  // Newest season already past its deletion date.
-  let cutoff = seasonFor(now)
-  while (deleteAt(cutoff) > now) cutoff--
   // 4 queries per post; stay well inside the per-invocation query limit.
   const BATCH = 250
-  const old = await env.DB.prepare('SELECT id FROM posts WHERE season <= ? LIMIT ?').bind(cutoff, BATCH).all<{ id: string }>()
+  const old = await env.DB.prepare('SELECT id FROM posts WHERE COALESCE(seen_at, created_at) < ? LIMIT ?')
+    .bind(now - IDLE_DAYS * 86400_000, BATCH).all<{ id: string }>()
   for (const { id } of old.results) {
     await dropPostImages(env, id)
     await env.DB.batch([

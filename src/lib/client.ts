@@ -239,3 +239,33 @@ export const externalUrl = (url: string) => {
   const [base, hash] = url.split('#')
   return `${base}${base.includes('?') ? '&' : '?'}openExternalBrowser=1${hash ? `#${hash}` : ''}`
 }
+
+const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
+
+/**
+ * Save pictures: the phone's share sheet (which has "画像を保存") when it takes files, else downloads.
+ * False when neither works (in-app browsers): the caller shows the pictures on screen to save with a long press.
+ */
+export async function savePictures(blobs: Blob[], name: string) {
+  const files = blobs.map((b, i) => new File([b], `${name}${blobs.length > 1 ? `-${i + 1}` : ''}.${EXT[b.type] ?? 'png'}`, { type: b.type }))
+  if (matchMedia('(pointer: coarse)').matches && !inAppBrowser() && navigator.canShare?.({ files })) {
+    try {
+      await navigator.share({ files })
+      return true
+    } catch (e) {
+      if ((e as Error)?.name === 'AbortError') return true
+    }
+  }
+  if (inAppBrowser()) return false
+  for (const file of files) {
+    const url = URL.createObjectURL(file)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = file.name
+    a.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000)
+    // Browsers drop downloads started in the same instant.
+    if (files.length > 1) await new Promise((r) => window.setTimeout(r, 350))
+  }
+  return true
+}

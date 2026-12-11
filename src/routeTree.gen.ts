@@ -17,6 +17,7 @@ import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SendRouteImport } from './routes/send'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as PIdRouteImport } from './routes/p.$id'
+import { Route as PIdAlbumRouteImport } from './routes/p_.$id.album'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -58,6 +59,11 @@ const PIdRoute = PIdRouteImport.update({
   path: '/p/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PIdAlbumRoute = PIdAlbumRouteImport.update({
+  id: '/p_/$id/album',
+  path: '/p/$id/album',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -68,6 +74,7 @@ export interface FileRoutesByFullPath {
   '/send': typeof SendRoute
   '/terms': typeof TermsRoute
   '/p/$id': typeof PIdRoute
+  '/p/$id/album': typeof PIdAlbumRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -78,6 +85,7 @@ export interface FileRoutesByTo {
   '/send': typeof SendRoute
   '/terms': typeof TermsRoute
   '/p/$id': typeof PIdRoute
+  '/p/$id/album': typeof PIdAlbumRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -89,6 +97,7 @@ export interface FileRoutesById {
   '/send': typeof SendRoute
   '/terms': typeof TermsRoute
   '/p/$id': typeof PIdRoute
+  '/p_/$id/album': typeof PIdAlbumRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -101,6 +110,7 @@ export interface FileRouteTypes {
     | '/send'
     | '/terms'
     | '/p/$id'
+    | '/p/$id/album'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -111,6 +121,7 @@ export interface FileRouteTypes {
     | '/send'
     | '/terms'
     | '/p/$id'
+    | '/p/$id/album'
   id:
     | '__root__'
     | '/'
@@ -121,6 +132,7 @@ export interface FileRouteTypes {
     | '/send'
     | '/terms'
     | '/p/$id'
+    | '/p_/$id/album'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -132,6 +144,7 @@ export interface RootRouteChildren {
   SendRoute: typeof SendRoute
   TermsRoute: typeof TermsRoute
   PIdRoute: typeof PIdRoute
+  PIdAlbumRoute: typeof PIdAlbumRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -192,6 +205,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/p_/$id/album': {
+      id: '/p_/$id/album'
+      path: '/p/$id/album'
+      fullPath: '/p/$id/album'
+      preLoaderRoute: typeof PIdAlbumRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -204,6 +224,7 @@ const rootRouteChildren: RootRouteChildren = {
   SendRoute: SendRoute,
   TermsRoute: TermsRoute,
   PIdRoute: PIdRoute,
+  PIdAlbumRoute: PIdAlbumRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

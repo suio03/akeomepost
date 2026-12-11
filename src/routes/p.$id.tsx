@@ -10,7 +10,7 @@ import { type Kuji, drawKuji, kujiOf, kujiText } from '../lib/kuji'
 import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, useSharePic, xHref, lettersStep } from '../components/Share'
 import {
   ApiError, ERRORS, markRewardSeen, markSeen, rewardSeen, seenOf, IN_APP_NAME, api, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
-  ownerUrl, postUrl, rememberOwned, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, type InApp,
+  ownerUrl, postUrl, rememberOwned, savePictures, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, type InApp,
 } from '../lib/client'
 import { LIMITS, REPORT_REASONS, REWARD_THEMES, THEMES, STICKERS, STICKER_ART, etoOf, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
 import { prepareImage, type Prepared } from '../lib/compressImage'
@@ -26,7 +26,7 @@ type Letter = {
 type MyLetter = { id: number; from: string; sticker: string; body: string; opened: boolean; replyPost: string | null; image: string | null }
 type Post = {
   id: string; name: string; theme: string; season: number; closed: boolean; isOwner: boolean
-  unlockAt: number; deleteAt: number; now: number
+  unlockAt: number; seasonEnd: number; now: number
   letters: Letter[]; myLetter: MyLetter | null
   /** 絵馬 and ことしの一字: see YearCards. */
   wish: string | null; cheers: number; cheered: boolean; kanji: { k: string; n: number }[]; myKanji: string | null
@@ -83,7 +83,7 @@ function useNarrow() {
   return narrow
 }
 const NO_POST: Post = {
-  id: '', name: '', theme: 'frost', season: 0, closed: false, isOwner: false, unlockAt: 0, deleteAt: 0, now: 0, letters: [], myLetter: null,
+  id: '', name: '', theme: 'frost', season: 0, closed: false, isOwner: false, unlockAt: 0, seasonEnd: 0, now: 0, letters: [], myLetter: null,
   wish: null, cheers: 0, cheered: false, kanji: [], myKanji: null, gift: null,
 }
 
@@ -565,6 +565,18 @@ function PostPage() {
 
         {post.isOwner && !unlocked && <ReminderCard post={post} />}
         {post.isOwner && unlocked && <ResultShare post={post} opened={count - unopened.length} pic={pic} flash={flash} />}
+        {post.isOwner && unlocked && count > unopened.length && (
+          <div className="send-card album-card">
+            <h2>年賀状アルバム</h2>
+            <p className="muted-light">
+              {Date.now() >= post.seasonEnd ? 'お正月が終わりました。' : ''}開けた年賀状を1冊にまとめました。印刷して紙で残したり、画像でスマホに保存したりできます。
+              {Date.now() >= post.seasonEnd ? 'もう残さない場合は、下の「ポストの設定」から削除できます。' : ''}
+            </p>
+            <Link to="/p/$id/album" params={{ id: post.id }} className="btn btn-gold" onClick={() => track('cta_album')}>
+              アルバムを見る
+            </Link>
+          </div>
+        )}
         {post.isOwner && unlocked && !post.closed && Date.now() < matsuEnd(post.season) && (
           <div className="send-card">
             <h2>1月7日までは、まだ間に合います</h2>
@@ -1349,7 +1361,7 @@ function InAppNotice({ app, id, flash }: { app: Exclude<InApp, null>; id: string
 function OwnerTools({ post, flash, reload, onLook }: { post: Post; flash: (t: string) => void; reload: () => void; onLook: () => void }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const k = ownerKey(post.id)!
-  const del = new Date(post.deleteAt)
+  const hasLetters = post.letters.some((l) => l.opened)
   return (
     <div className="owner-tools">
       <h2>持ち主用リンク</h2>
@@ -1403,7 +1415,13 @@ function OwnerTools({ post, flash, reload, onLook }: { post: Post; flash: (t: st
           )}
         </div>
         <p style={{ marginTop: 14, marginBottom: 0 }}>
-          年賀状は{del.getFullYear()}年{del.getMonth() + 1}月{del.getDate()}日ごろに自動で削除されます。残したい年賀状はスクリーンショットで保存してください。
+          {confirmDelete && hasLetters && (
+            <>
+              <b>削除すると元にもどせません。</b>残したい年賀状は、先に<Link to="/p/$id/album" params={{ id: post.id }}>アルバム</Link>を印刷するか、画像で保存してください。
+              <br />
+            </>
+          )}
+          年賀状は、あなたが削除するまで残ります。ただし、13か月のあいだ一度も開かれなかったポストは自動で削除されます。
         </p>
       </details>
     </div>
@@ -1675,7 +1693,33 @@ function MineModal({
       <div className="note-paper">{letter.body}</div>
       <p className="muted">差出人：{letter.from}</p>
       {letter.opened ? (
-        <p className="muted">ポストの持ち主がもう開封しました。</p>
+        <>
+          <p className="muted">ポストの持ち主がもう開封しました。</p>
+          {!confirm ? (
+            <button className="btn-link" onClick={() => setConfirm(true)}>
+              この年賀状を取り下げる
+            </button>
+          ) : (
+            <p className="muted">
+              取り下げると、持ち主のポストとアルバムからこの年賀状が消えます。元にはもどせません。{' '}
+              <button
+                className="btn-link"
+                onClick={async () => {
+                  try {
+                    await api(`/p/${post.id}/letters/${letter.id}`, { method: 'DELETE', body: { w: writerKey() } })
+                    track('letter_withdrawn')
+                    forgetWritten(post.id)
+                    onDeleted()
+                  } catch (e) {
+                    setError(errorText(e))
+                  }
+                }}
+              >
+                本当に取り下げる
+              </button>
+            </p>
+          )}
+        </>
       ) : (
         <div className="modal-actions" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <button className="btn btn-gold btn-small" onClick={onEdit}>
@@ -1708,28 +1752,7 @@ function MineModal({
   )
 }
 
-const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
-
-/** Save a picture: the phone's share sheet (which has "画像を保存") when it takes files, else a download. */
-async function savePicture(blob: Blob, name: string) {
-  const file = new File([blob], `${name}.${EXT[blob.type] ?? 'png'}`, { type: blob.type })
-  if (matchMedia('(pointer: coarse)').matches && !inAppBrowser() && navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file] })
-      return true
-    } catch (e) {
-      if ((e as Error)?.name === 'AbortError') return true
-    }
-  }
-  if (inAppBrowser()) return false
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = file.name
-  a.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 4000)
-  return true
-}
+const savePicture = (blob: Blob, name: string) => savePictures([blob], name)
 
 function OpenModal({
   post, letter, next, reply, onNext, onClose, flash,

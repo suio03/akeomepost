@@ -4,8 +4,8 @@
 //   result: after New Year's Day, "N通の年賀状が届きました" with the stamps that came: 1080×1920 for stories, 1080×1080 for X and LINE.
 import { STICKER_ART, etoOf, formatCode, isUnlocked, matsuEnd } from './shared'
 
-type Look = { bg: [string, string]; frame: [string, string]; edge: string; rec: string; rim: string; accent: string }
-const LOOKS: Record<string, Look> = {
+export type Look = { bg: [string, string]; frame: [string, string]; edge: string; rec: string; rim: string; accent: string }
+export const LOOKS: Record<string, Look> = {
   frost: { bg: ['#121c37', '#2b4272'], frame: ['#33508a', '#1c2b52'], edge: '#0c1430', rec: '#0d1530', rim: '#ebb84a', accent: '#f6d98a' },
   candy: { bg: ['#5a1012', '#9c2a22'], frame: ['#d6513a', '#9c2617'], edge: '#5e140b', rec: '#4a0d07', rim: '#ebb84a', accent: '#f6d98a' },
   pine: { bg: ['#11261f', '#24493c'], frame: ['#2c3a35', '#151c19'], edge: '#070b09', rec: '#0b120f', rim: '#ebb84a', accent: '#f6d98a' },
@@ -15,13 +15,13 @@ const LOOKS: Record<string, Look> = {
   fuji: { bg: ['#2b2456', '#a63a2a'], frame: ['#c84a34', '#7d2233'], edge: '#3f0f1c', rec: '#3a0e18', rim: '#ebb84a', accent: '#ffd9a0' },
 }
 const CARD = [['#fffefa', '#f3ead9'], ['#fffaf6', '#f6e3d8'], ['#fdfcf6', '#ebe7d8']]
-const FONT = `'Zen Maru Gothic', 'Hiragino Maru Gothic ProN', 'Hiragino Sans', sans-serif`
-const f = (w: number, s: number) => `${w} ${s}px ${FONT}`
+export const FONT = `'Zen Maru Gothic', 'Hiragino Maru Gothic ProN', 'Hiragino Sans', sans-serif`
+export const f = (w: number, s: number) => `${w} ${s}px ${FONT}`
 
 export type PicKind = 'invite' | 'result-story' | 'result-square'
 export type PicInput = { id: string; name: string; theme: string; season: number; stickers: string[]; daysLeft?: number }
 
-function loadImage(src: string): Promise<HTMLImageElement | null> {
+export function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image()
     img.onload = () => resolve(img)
@@ -30,20 +30,20 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   })
 }
 
-function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+export function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath()
   ctx.roundRect(x, y, w, h, r)
 }
 
 /** Shrinks the font until the text fits the width. */
-function fit(ctx: CanvasRenderingContext2D, text: string, max: number, start: number, weight = 900) {
+export function fit(ctx: CanvasRenderingContext2D, text: string, max: number, start: number, weight = 900) {
   let s = start
   ctx.font = f(weight, s)
   while (ctx.measureText(text).width > max && s > 28) ctx.font = f(weight, (s -= 4))
   return s
 }
 
-function backdrop(ctx: CanvasRenderingContext2D, L: Look, W: number, H: number) {
+export function backdrop(ctx: CanvasRenderingContext2D, L: Look, W: number, H: number) {
   const g = ctx.createLinearGradient(0, 0, 0, H)
   g.addColorStop(0, L.bg[0])
   g.addColorStop(1, L.bg[1])
@@ -252,7 +252,7 @@ function pill(ctx: CanvasRenderingContext2D, label: string, text: string, x: num
   ctx.textAlign = 'center'
 }
 
-function brand(ctx: CanvasRenderingContext2D, logo: HTMLImageElement | null, cx: number, y: number, size: number) {
+export function brand(ctx: CanvasRenderingContext2D, logo: HTMLImageElement | null, cx: number, y: number, size: number) {
   ctx.font = f(900, size)
   const label = 'あけおめポスト'
   const tw = ctx.measureText(label).width
@@ -265,7 +265,7 @@ function brand(ctx: CanvasRenderingContext2D, logo: HTMLImageElement | null, cx:
   ctx.textAlign = 'center'
 }
 
-function shadowText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color = '#ffffff') {
+export function shadowText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color = '#ffffff') {
   ctx.save()
   ctx.shadowColor = 'rgba(0,0,0,0.4)'
   ctx.shadowBlur = 28

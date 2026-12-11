@@ -5,7 +5,7 @@
   "compatibility_date": "2026-11-20",
   "compatibility_flags": ["nodejs_compat"],
   "main": "src/server.ts",
-  // Daily: delete every post from February 1 (Japan time) of its New Year (see cleanup() in src/server/api.ts).
+  // Daily: delete posts whose owner has not opened them for about 13 months (see cleanup() in src/server/api.ts).
   "triggers": { "crons": ["17 3 * * *"] },
   "routes": [
     { "pattern": "akeomepost.com", "custom_domain": true },

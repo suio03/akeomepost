@@ -1090,3 +1090,56 @@ a.gift-entry { text-decoration: none; }
 .gift-go { flex: none; color: var(--c-accent); font-weight: 700; font-size: 0.88rem; }
 .hero-gift { margin: 14px 0 0; font-size: 0.95rem; font-weight: 700; }
 .hero-gift a { color: #f6d98a; }
+
+/* ---------- 年賀状アルバム (/p/<id>/album): a paper sheet to print or save ---------- */
+.album { width: min(860px, 100% - 28px); margin: 0 auto; padding: 22px 0 10px; }
+.album-bar { margin-bottom: 18px; }
+.album-back { font-weight: 700; color: var(--ai); text-decoration: none; }
+.album-actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0 6px; }
+.album-actions .btn { flex: 1 1 200px; }
+.album-note { margin: 10px 0 0; font-weight: 700; }
+.album-note a { margin-left: 6px; color: var(--shu-2); }
+.album-tip { margin: 10px 0 0; font-size: 0.9rem; color: var(--muted); }
+.album-sheet { background: var(--paper); border: 1px solid var(--line); border-radius: 22px; padding: clamp(18px, 4vw, 40px); box-shadow: 0 5px 0 #e0d5c0, 0 18px 34px rgba(34, 53, 94, 0.1); }
+.album-cover { text-align: center; padding: 8px 0 26px; border-bottom: 3px double var(--kin); margin-bottom: 24px; }
+.album-kicker { margin: 0 0 6px; font: 900 0.9rem var(--body); letter-spacing: 0.2em; color: var(--shu-2); }
+.album-cover h1 { font-size: clamp(1.7rem, 5vw, 2.5rem); line-height: 1.3; margin: 0; overflow-wrap: anywhere; }
+.album-count { margin: 6px 0 0; font-weight: 700; color: var(--muted); }
+.album-count b { font: 900 2rem/1 var(--display); color: var(--shu); margin-right: 3px; }
+.album-cover h2 { font-size: 0.95rem; margin: 24px 0 10px; color: var(--ink); }
+.album-cover h2 small { font-weight: 700; color: var(--muted); }
+.album-kanji ul { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 0; padding: 0; }
+.album-kanji li { display: grid; justify-items: center; gap: 4px; font-size: 0.8rem; font-weight: 700; color: var(--muted); }
+.album-kanji li b { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 14px; background: var(--shu); color: #fff; font: 900 2rem/1 var(--display); box-shadow: 0 4px 0 var(--shu-e); }
+.album-kanji li:first-child b { width: 76px; height: 76px; font-size: 2.7rem; }
+.album-wish p { display: inline-block; margin: 0; padding: 10px 22px; border-radius: 12px; background: #f3e3c3; border: 2px solid #c9a06a; font: 700 1.1rem/1.5 var(--display); overflow-wrap: anywhere; }
+.album-sealed { text-align: center; color: var(--muted); font-weight: 700; margin: 0 0 20px; }
+.album-sealed a { color: var(--shu-2); }
+.album-letters { list-style: none; margin: 0; padding: 0; columns: 2 320px; column-gap: 18px; }
+.album-letter { break-inside: avoid; margin: 0 0 18px; padding: 14px 16px 16px; background: #fffefa; border: 1px solid var(--line); border-radius: 16px; }
+.album-from { display: flex; align-items: center; gap: 10px; padding-bottom: 8px; margin-bottom: 10px; border-bottom: 1px dashed var(--line); }
+.album-from p { margin: 0; min-width: 0; font-size: 0.85rem; color: var(--muted); overflow-wrap: anywhere; }
+.album-from b { font: 900 1.1rem var(--display); color: var(--ink); margin-right: 4px; }
+.album-stk { flex: none; width: 46px; height: auto; font-size: 2rem; line-height: 1; }
+.album-img { display: block; max-width: 100%; max-height: 420px; margin: 0 auto 10px; border-radius: 10px; }
+.album-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.85; }
+.album-foot { margin-top: 10px; text-align: center; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; color: var(--muted); }
+.album-pics { display: block; }
+.album-pics-box { display: grid; justify-items: center; gap: 14px; color: #fff; max-width: 420px; margin: 0 auto; }
+.album-pics-box p { margin: 0; }
+.album-pics-box img { width: 100%; height: auto; border-radius: 12px; -webkit-touch-callout: default; user-select: auto; }
+.album-card { text-align: center; }
+.album-card p { margin-bottom: 12px; }
+
+/* Printing: only the page's own content, on white. */
+@media print {
+  .site-header, .site-footer, .no-print, .toast { display: none !important; }
+  html, body { background: #fff !important; }
+  .album { width: auto; padding: 0; }
+  .album-sheet { border: 0; border-radius: 0; box-shadow: none; padding: 0; }
+  .album-cover, .album-letter, .album-kanji li b, .album-wish p { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .album-kanji li b { box-shadow: none; }
+  .album-letters { columns: 2; }
+  .album-cover { break-after: avoid; }
+  @page { margin: 14mm; }
+}

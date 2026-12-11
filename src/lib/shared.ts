@@ -123,8 +123,10 @@ export const matsuEnd = (season: number) => Date.UTC(season, 0, 8) - JST
 export const lateLine = (season: number, now = Date.now()) =>
   now < matsuEnd(season) ? '元旦を過ぎても、1月7日（松の内）までは年賀状が間に合います。' : '元旦を過ぎても、いまから投函できます。'
 
-/** Every post and letter of a season is deleted from February 1 Japan time. */
-export const deleteAt = (season: number) => Date.UTC(season, 1, 1) - JST
+/** February 1 Japan time: the New Year season is over. From then the owner is reminded to save the album; nothing is deleted on this day. */
+export const seasonEnd = (season: number) => Date.UTC(season, 1, 1) - JST
+/** A post stays until its owner deletes it. One the owner has not opened for this long (about 13 months) is deleted by the daily cron. */
+export const IDLE_DAYS = 396
 
 /** The zodiac sign of a year, for copy: 2027 is 未 (sheep). */
 const ETO = ['申', '酉', '戌', '亥', '子', '丑', '寅', '卯', '辰', '巳', '午', '未']
