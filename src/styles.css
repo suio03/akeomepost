@@ -254,22 +254,27 @@ section.block { padding: 80px 0 0; }
   background: radial-gradient(circle at 50% 100%, var(--shu) 0 13px, transparent 13.5px), linear-gradient(transparent 20px, var(--ai) 20px 22px, transparent 22px);
 }
 /* Paper cards with a pressed bottom edge. */
-.step, .idea, .facts, .faq details, .demo-card, .cal-item {
+.idea, .facts, .faq details, .demo-card, .cal-item {
   background: var(--paper); border: 2px solid #eee5d4;
   box-shadow: 0 6px 0 #ddd0b6, 0 16px 28px rgba(34, 53, 94, 0.1);
 }
-.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; counter-reset: step; padding-top: 30px; }
-.step { border-radius: 26px; padding: 64px 26px 26px; position: relative; text-align: center; }
-.step-stk { position: absolute; left: 50%; top: -42px; width: 96px; height: auto; margin-left: -48px; filter: drop-shadow(0 12px 12px rgba(34, 53, 94, 0.25)); transition: transform 0.25s cubic-bezier(0.3, 1.6, 0.5, 1); }
-.step:hover .step-stk { transform: translateY(-6px) rotate(-6deg); }
-.step::before {
-  counter-increment: step; content: counter(step);
-  position: absolute; top: 14px; right: 16px; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
+/* How it works: four real phone screens in a row. */
+.demo-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; }
+.phone {
+  position: relative; aspect-ratio: 390 / 844; padding: 9px; border-radius: 40px;
+  background: linear-gradient(160deg, #3a4157, #151a29 60%); box-shadow: 0 0 0 1.5px #0b0f1a, inset 0 0 0 1.5px rgba(255, 255, 255, 0.12), 0 22px 40px rgba(34, 53, 94, 0.28);
+}
+.phone-screen { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; border-radius: 31px; background: var(--ai); }
+.phone-stk { position: absolute; right: -16px; bottom: -18px; width: 76px; height: auto; filter: drop-shadow(0 10px 10px rgba(34, 53, 94, 0.3)); transition: transform 0.25s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.demo-step:hover .phone-stk { transform: translateY(-6px) rotate(-6deg); }
+.demo-cap { display: flex; gap: 12px; align-items: flex-start; margin-top: 26px; }
+.demo-num {
+  flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; margin-top: 2px;
   font: 900 1rem/1 var(--display); color: #fff; background: radial-gradient(circle at 35% 30%, #4b67a6, var(--ai) 60%, var(--ai-deep));
   box-shadow: 0 3px 0 var(--ai-deep);
 }
-.step h3 { font-size: 1.3rem; color: var(--ai); }
-.step p { color: var(--muted); margin: 0; }
+.demo-cap h3 { font-size: 1.25rem; color: var(--ai); margin: 0 0 6px; }
+.demo-cap p { color: var(--muted); margin: 0; font-size: 0.95rem; }
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; }
 .demo-card { position: relative; border-radius: 26px; padding: 26px 22px 22px; margin-top: 18px; }
 .demo-card::before { content: ''; position: absolute; inset: 8px; border: 2px dashed #e6dac3; border-radius: 20px; pointer-events: none; }
@@ -714,7 +719,7 @@ section.block { padding: 80px 0 0; }
   .hero { padding: 36px 0 90px; }
   .hero-sun { width: 380px; height: 380px; margin-left: -190px; bottom: 30px; }
   .hero-sea { height: 110px; }
-  .steps { grid-template-columns: 1fr; gap: 58px; }
+  .demo-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 44px 28px; max-width: 640px; margin-inline: auto; }
   .doors { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 10px; }
   .cab { padding: 16px 12px 20px; border-radius: 22px; transform: none; }
   .nav a.hide-sm { display: none; }
@@ -732,7 +737,7 @@ section.block { padding: 80px 0 0; }
 /* Hover lifts stick after a tap on touch screens: keep them for real pointers only, give touch a press instead. */
 @media (hover: none) {
   .idea:hover, .cal-item:hover, .theme-opt:hover, .sticker-grid button:hover { transform: none; }
-  .step:hover .step-stk { transform: none; }
+  .demo-step:hover .phone-stk { transform: none; }
   .door.filled:not(.open):hover .door-leaf { transform: none; }
   .door.empty:hover .door-plus { transform: none; }
   .idea:active, .cal-item:active { transform: scale(0.98); }
@@ -762,12 +767,20 @@ section.block { padding: 80px 0 0; }
   section.block { padding-top: 56px; }
   .section-head { margin-bottom: 26px; }
   .section-head p { font-size: 1rem; }
-  .steps { gap: 14px; padding-top: 0; }
-  .step { display: grid; grid-template-columns: 64px 1fr; gap: 0 14px; align-items: center; text-align: left; padding: 16px 52px 16px 16px; border-radius: 20px; }
-  .step-stk { position: static; width: 64px; margin: 0; grid-row: span 2; }
-  .step h3 { font-size: 1.12rem; margin: 0 0 2px; }
-  .step p { font-size: 0.92rem; }
-  .step::before { top: 12px; right: 12px; width: 28px; height: 28px; font-size: 0.88rem; }
+  /* How it works: one swipeable row of phones. */
+  .demo-steps {
+    grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 72%; gap: 18px; max-width: none;
+    overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none;
+    margin: 0 -20px; padding: 4px 20px 16px; scroll-padding-inline: 20px;
+  }
+  .demo-steps::-webkit-scrollbar { display: none; }
+  .demo-step { scroll-snap-align: start; }
+  .phone { border-radius: 34px; padding: 8px; }
+  .phone-screen { border-radius: 26px; }
+  .phone-stk { width: 60px; right: -8px; bottom: -14px; }
+  .demo-cap { margin-top: 20px; }
+  .demo-cap h3 { font-size: 1.12rem; }
+  .demo-cap p { font-size: 0.92rem; }
 
   /* Idea cards: one swipeable row instead of a tall stack. */
   .ideas {
@@ -863,7 +876,7 @@ section.block { padding: 80px 0 0; }
 
 @media (max-width: 380px) {
   .wrap, .narrow { width: calc(100% - 28px); }
-  .ideas { margin: 0 -14px; padding-inline: 14px; scroll-padding-inline: 14px; }
+  .ideas, .demo-steps { margin: 0 -14px; padding-inline: 14px; scroll-padding-inline: 14px; }
   .cal-actions { margin-inline: -14px; }
   .nav a { padding: 8px 6px; font-size: 0.85rem; }
   .door-hint { display: none; }

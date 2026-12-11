@@ -150,6 +150,30 @@ function HeroPost() {
 
 const PREVIEW = ['ゆい', 'けんた', 'みお', 'りく', 'あや', 'そうた', 'はな', 'こうき', 'さき', '', '', '']
 
+/** The four steps on the homepage, each with a real phone screen from /public/how (390×844 at 2×, shrunk to 600 wide). */
+const HOW = [
+  {
+    img: '1-make', stk: 'kadomatsu', title: 'ポストをつくる',
+    text: '名前を入れてデザインを選び、「つくる」を押すだけ。メールアドレスも登録もいりません。10秒ほどでできあがります。',
+    alt: 'ポストの名前「ゆいのあけおめポスト」を入れて、デザインを選ぶ画面',
+  },
+  {
+    img: '2-send', stk: 'otoshidama', title: 'リンクを送る',
+    text: 'LINEのグループにボタンひとつで送れます。XやInstagramにも。届いた数が5通・10通・20通になると、ポストの着せかえがふえます。',
+    alt: 'LINEのグループに送るボタンと、届いた年賀状が9通並んだポストの画面',
+  },
+  {
+    img: '3-write', stk: 'ema', title: '友だちが書く',
+    text: '友だちは切手を選んで、ひとこと年賀状を書いて投函します。絵や写真も1枚そえられます。書く人も登録はいりません。',
+    alt: '友だちが切手を選び、ひとこと年賀状を書いている画面',
+  },
+  {
+    img: '4-open', stk: 'hatsuhinode', title: '元旦に開ける',
+    text: '1月1日0時（日本時間）に鍵が開きます。タップして1通ずつ開封。届いた数は画像にしてシェアできます。',
+    alt: '元旦に年賀状を開けて、けんたさんからのメッセージを読んでいる画面',
+  },
+] as const
+
 function Home() {
   return (
     <>
@@ -186,25 +210,25 @@ function Home() {
       <section className="block wrap" id="how">
         <div className="section-head">
           <h2>あけおめポストのつかい方</h2>
-          <p>つくるのは1人、書くのはみんな。元旦に開けるのは、ポストをつくったあなたです。</p>
+          <p>つくるのは1人、書くのはみんな。元旦に開けるのは、ポストをつくったあなたです。下はスマホで見たときの実際の画面です。</p>
         </div>
-        <div className="steps">
-          <div className="step">
-            <Sticker s="kadomatsu" className="step-stk" decorative />
-            <h3>ポストをつくる</h3>
-            <p>名前を入れてデザインを選ぶだけ。メールアドレスも登録もいりません。</p>
-          </div>
-          <div className="step">
-            <Sticker s="otoshidama" className="step-stk" decorative />
-            <h3>リンクを送る</h3>
-            <p>LINEのグループやXに貼るだけ。友だちはスタンプを選んで、ひとこと年賀状を投函します。</p>
-          </div>
-          <div className="step">
-            <Sticker s="hatsuhinode" className="step-stk" decorative />
-            <h3>元旦に開ける</h3>
-            <p>1月1日0時に鍵が開きます。届いた年賀状を1通ずつ開けて、新年のはじまりに。</p>
-          </div>
-        </div>
+        <ol className="demo-steps">
+          {HOW.map((h, i) => (
+            <li key={h.img} className="demo-step">
+              <div className="phone">
+                <img className="phone-screen" src={`/how/${h.img}.webp`} alt={h.alt} width={600} height={1298} loading="lazy" decoding="async" />
+                <Sticker s={h.stk} className="phone-stk" decorative />
+              </div>
+              <div className="demo-cap">
+                <span className="demo-num" aria-hidden="true">{i + 1}</span>
+                <div>
+                  <h3>{h.title}</h3>
+                  <p>{h.text}</p>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ol>
       </section>
 
       <section className="block wrap">
@@ -226,7 +250,6 @@ function Home() {
             <h2>元旦までは、だれから届いたかだけ</h2>
             <p>
               大晦日まで、ポストに見えるのは差出人の名前とスタンプだけ。中身は1月1日0時まで、つくった本人も読めません。
-              カウントダウンしながら、年賀状が増えていくのを待つ楽しみがあります。
             </p>
             <div className="demo-card">
               <Sticker s="hitsuji" className="demo-stk" decorative />
