@@ -15,7 +15,13 @@ export const Route = createRootRoute({
       { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
     ],
     scripts: [
-      { src: 'https://actone.app/js/script.js', defer: true, 'data-domain': 'akeomepost.com' },
+      {
+        // Recount (recount.tools); data-mirror also sends every event to Plausible (actone.app) until it is retired.
+        src: 'https://recount.tools/js/script.js',
+        defer: true,
+        'data-domain': 'akeomepost.com',
+        'data-mirror': 'https://actone.app/api/event',
+      },
       {
         children:
           'window.plausible=window.plausible||function(){(window.plausible.q=window.plausible.q||[]).push(arguments)}',
