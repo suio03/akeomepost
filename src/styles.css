@@ -544,6 +544,9 @@ section.block { padding: 80px 0 0; }
 .remind-copy h2 { font-size: 1.15rem; margin: 0 0 2px; color: #fff; }
 .remind-copy p { margin: 0; font-size: 0.92rem; opacity: 0.88; }
 .remind-card .btn { flex: none; white-space: nowrap; }
+.remind-acts { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.remind-cal { color: var(--c-accent); font-weight: 700; font-size: 0.84rem; min-height: 36px; display: grid; place-items: center; }
+.notice.onboard .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 .owner-tools { max-width: 900px; margin: 34px auto 0; background: var(--c-paper); color: var(--ink); border-radius: 20px; padding: 22px; box-shadow: 0 6px 0 rgba(0, 0, 0, 0.25); }
 .owner-tools h2 { font-size: 1.25rem; }
 .owner-tools .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
@@ -893,7 +896,8 @@ section.block { padding: 80px 0 0; }
   .remind-card { flex-wrap: wrap; gap: 12px 14px; padding: 16px; margin-top: 24px; }
   .remind-stk { width: 46px; height: 46px; }
   .remind-copy { flex: 1 1 0; }
-  .remind-card .btn { flex: 1 1 100%; }
+  .remind-acts { flex: 1 1 100%; align-items: stretch; }
+  .remind-cal { justify-self: center; }
 
   /* Modals: use nearly the full width and keep clear of the home bar. */
   /* Modals become bottom sheets: they rise from the thumb's side and the keyboard pushes them up, not off screen. */

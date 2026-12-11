@@ -342,11 +342,16 @@ function PostPage() {
           <div className="notice onboard">
             <h2>ポストができました 📮</h2>
             <p>
-              リンクを送ったら、<b>持ち主用リンク</b>も保存しておこう。別のスマホやLINEアプリの中で開くとき、これがないとポストを開けません。メモやLINEの「自分だけ」のトークに貼っておくと安心です。
+              リンクを送ったら、<b>持ち主用リンク</b>を自分のLINEに送っておこう。別のスマホやLINEアプリの中で開くとき、これがないとポストを開けません。送り先は<b>「Keepメモ」</b>（自分だけのトーク）をえらんでね。
             </p>
-            <button type="button" className="btn btn-gold btn-small" onClick={() => copyOwner(post.id, flash)}>
-              持ち主用リンクをコピー
-            </button>
+            <div className="row">
+              <button type="button" className="btn btn-gold btn-small" onClick={() => keepOnLine(post, 'onboard')}>
+                自分のLINEに送る
+              </button>
+              <button type="button" className="btn btn-ghost btn-small" onClick={() => copyOwner(post.id, flash)}>
+                コピーする
+              </button>
+            </div>
           </div>
         )}
 
@@ -761,34 +766,37 @@ function ReminderCard({ post }: { post: Post }) {
         details: `届いた年賀状が開けられるようになりました。\n${postUrl(post.id)}`,
       })
     : `/p/${post.id}/reminder.ics`
+  const remember = () => {
+    try {
+      const m = JSON.parse(localStorage.getItem('ap_remind') || '{}')
+      m[post.id] = 1
+      localStorage.setItem('ap_remind', JSON.stringify(m))
+    } catch {}
+    window.setTimeout(() => setAdded(true), 800)
+  }
   return (
     <div className="remind-card">
       <Sticker s="hatsuhinode" className="remind-stk" decorative />
       <div className="remind-copy">
-        <h2>{added ? 'リマインダーを追加しました' : '元日0時にお知らせ'}</h2>
+        <h2>{added ? '元旦の入口を用意しました' : '元旦に、すぐ戻ってこられるように'}</h2>
         <p>
-          {added
-            ? '1月1日0時にカレンダーアプリがお知らせします。'
-            : 'スマホのカレンダーに、1月1日0時の「開封の時間」を入れておけます。'}
+          このポストの入口を、自分のLINEに送っておけます。送り先は「Keepメモ」（自分だけのトーク）をえらんでね。ほかの人には送らないで。
         </p>
       </div>
-      <a
-        className={`btn btn-small ${added ? 'btn-ghost' : 'btn-gold'}`}
-        href={href}
-        target={android ? '_blank' : undefined}
-        rel="noopener"
-        onClick={() => {
-          track('reminder_added', { via: android ? 'google' : 'ics' })
-          try {
-            const m = JSON.parse(localStorage.getItem('ap_remind') || '{}')
-            m[post.id] = 1
-            localStorage.setItem('ap_remind', JSON.stringify(m))
-          } catch {}
-          window.setTimeout(() => setAdded(true), 800)
-        }}
-      >
-        {added ? 'もう一度追加' : 'カレンダーに追加'}
-      </a>
+      <div className="remind-acts">
+        <button type="button" className={`btn btn-small ${added ? 'btn-ghost' : 'btn-gold'}`} onClick={() => { keepOnLine(post, 'remind'); remember() }}>
+          {added ? 'もう一度LINEに送る' : '自分のLINEに送る'}
+        </button>
+        <a
+          className="remind-cal"
+          href={href}
+          target={android ? '_blank' : undefined}
+          rel="noopener"
+          onClick={() => { track('reminder_added', { via: android ? 'google' : 'ics' }); remember() }}
+        >
+          カレンダーにも入れる
+        </a>
+      </div>
     </div>
   )
 }
@@ -1012,6 +1020,19 @@ function OwnerReplies({ postId, letters }: { postId: string; letters: Letter[] }
   )
 }
 
+/**
+ * Opens LINE's send screen with the owner link and a note to self, for the owner to send to their own Keepメモ:
+ * a way back to the post on New Year's Day, from any browser. Nothing is sent by us.
+ */
+function keepOnLine(post: { id: string; name: string; season: number }, from: string) {
+  const k = ownerKey(post.id)
+  if (!k) return
+  track('owner_link_kept', { from })
+  openOut(lineHref(
+    `【自分用メモ】${post.name}\n${post.season}年1月1日0時になったら、このリンクから年賀状を開けよう。\n※持ち主用のリンクです。ほかの人には送らないでね。`,
+    ownerUrl(post.id, k),
+  ))
+}
 function copyOwner(id: string, flash: (t: string) => void) {
   const k = ownerKey(id)
   if (!k) return
