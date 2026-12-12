@@ -480,10 +480,10 @@ async function fonts(text: string) {
 
 /* ---------- brush, paper and the year's animal ---------- */
 
-const BRUSH = `'Yuji Boku', ${FONT}`
-const brushFont = (s: number) => `400 ${s}px ${BRUSH}`
+export const BRUSH = `'Yuji Boku', ${FONT}`
+export const brushFont = (s: number) => `400 ${s}px ${BRUSH}`
 /** The brush font only comes with these pictures: its stylesheet loads on first use, then only the glyphs drawn. */
-async function brushFonts(text: string) {
+export async function brushFonts(text: string) {
   await import('@fontsource/yuji-boku/400.css').catch(() => {})
   await document.fonts?.load(brushFont(40), text).catch(() => {})
 }
@@ -556,7 +556,7 @@ function washi(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h
 }
 
 /** A red 落款 seal with one character, slightly uneven like a stamp. */
-function rakkan(ctx: CanvasRenderingContext2D, k: string, x: number, y: number, s: number) {
+export function rakkan(ctx: CanvasRenderingContext2D, k: string, x: number, y: number, s: number) {
   ctx.save()
   ctx.globalAlpha = 0.9
   ctx.fillStyle = '#c7321f'
@@ -577,7 +577,7 @@ function rakkan(ctx: CanvasRenderingContext2D, k: string, x: number, y: number, 
 }
 
 /** Writes top to bottom from (x, y), the centre of the column: 、。 sit at the top right of their cell, ー and brackets turn. */
-function vertical(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, gap = 1.08) {
+export function vertical(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, gap = 1.08) {
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   let cy = y + size / 2

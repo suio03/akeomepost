@@ -8,7 +8,7 @@ import { ApiError, ERRORS, IN_APP_NAME, SITE_URL, api, errorText, externalUrl, i
 import { etoOf } from '../lib/shared'
 import { makeAlbumPics } from '../lib/albumPic'
 
-type Letter = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; opened: boolean; body: string | null; image: string | null }
+type Letter = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; design: string | null; opened: boolean; body: string | null; image: string | null }
 type Post = {
   id: string; name: string; theme: string; season: number; isOwner: boolean
   letters: Letter[]; wish: string | null; cheers: number; kanji: { k: string; n: number }[]
@@ -76,7 +76,7 @@ function AlbumPage() {
       pics.current ??= makeAlbumPics(
         {
           name: post.name, theme: post.theme, season: post.season, kanji: post.kanji, wish: post.wish, cheers: post.cheers,
-          letters: letters.map((l) => ({ from: l.from, sticker: l.sticker, greet: l.greet, tone: l.tone, body: l.body ?? '', image: l.image ? imageUrl(post.id, l.id, l.image, { k: key }) : null })),
+          letters: letters.map((l) => ({ from: l.from, sticker: l.sticker, greet: l.greet, tone: l.tone, design: l.design, body: l.body ?? '', image: l.image ? imageUrl(post.id, l.id, l.image, { k: key }) : null })),
         },
         (l) => fetch(l.image!).then((r) => (r.ok ? r.blob() : null)),
         (n) => setBusy(`画像をつくっています…（${n}枚目）`),
@@ -157,7 +157,7 @@ function AlbumPage() {
         <ol className="album-letters">
           {letters.map((l) => (
             <li key={l.id} className="album-letter">
-              <CardFace className="album-face" sticker={l.sticker} greet={l.greet} tone={l.tone} year={post.season} />
+              <CardFace className="album-face" sticker={l.sticker} greet={l.greet} tone={l.tone} design={l.design} year={post.season} />
               <div className="album-text">
                 <p className="album-from"><b>{l.from}</b>より</p>
                 {l.body && <p className="album-body">{l.body}</p>}

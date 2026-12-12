@@ -748,26 +748,70 @@ section.block { padding: 80px 0 0; }
 /* ---------- 絵柄面: the picture side of a letter. Every size follows the card's own width. ---------- */
 .cf { container-type: inline-size; aspect-ratio: 100 / 148; }
 .cf-in {
-  height: 100%; box-sizing: border-box; padding: 7cqw; border-radius: 3.4cqw; overflow: hidden; text-align: left;
+  position: relative; height: 100%; box-sizing: border-box; padding: 7cqw; border-radius: 3.4cqw; overflow: hidden; text-align: left;
   background: var(--cf-bg); color: var(--cf-fg); box-shadow: 0 1.4cqw 0 rgba(0, 0, 0, 0.14), 0 4cqw 8cqw rgba(0, 0, 0, 0.16);
   display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr) auto; gap: 3cqw 2cqw;
 }
-.cf-greet { grid-column: 2; grid-row: 1 / span 2; margin: 0; writing-mode: vertical-rl; white-space: nowrap; font: 900 11.3cqw/1 var(--display); color: var(--cf-ac); }
-.cf[data-greet='yoroshiku'] .cf-greet { font-size: 14.5cqw; }
-.cf[data-greet='kinga'] .cf-greet { font: 800 21cqw/1 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif; letter-spacing: 0.06em; }
+/* The greeting in brush, top to bottom in columns read from the right; later columns start lower, as a hand staggers them. */
+.cf-greet { grid-column: 2; grid-row: 1 / span 2; margin: 0; white-space: nowrap; font: 400 var(--gs)/1.14 'Yuji Boku', 'Hiragino Mincho ProN', 'Yu Mincho', serif; color: var(--cf-ac); }
+.cf-greet span { display: block; }
+.cf-greet.v { writing-mode: vertical-rl; }
+.cf-greet.v span + span { padding-top: 0.8em; }
 .cf-art { grid-column: 1; grid-row: 1; place-self: center; width: 100%; max-width: 62cqw; height: auto; font-size: 40cqw; line-height: 1; filter: drop-shadow(0 3cqw 3cqw rgba(0, 0, 0, 0.22)); }
-.cf-foot { grid-column: 1; grid-row: 2; margin: 0; min-width: 0; display: grid; gap: 0.6cqw; font: 700 4.2cqw/1.3 var(--body); letter-spacing: 0.1em; }
+.cf-foot { grid-column: 1; grid-row: 2; margin: 0; min-width: 0; display: grid; gap: 1cqw; font: 700 4.2cqw/1.3 var(--body); letter-spacing: 0.1em; }
 .cf-foot b { font: 900 5.6cqw/1.3 var(--display); letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cf[data-greet='hny'] .cf-in { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
-.cf[data-greet='hny'] .cf-greet { grid-column: 1; grid-row: 1; writing-mode: horizontal-tb; white-space: normal; font-size: 13.4cqw; line-height: 1.04; letter-spacing: 0.02em; }
-.cf[data-greet='hny'] .cf-art { grid-row: 2; }
-.cf[data-greet='hny'] .cf-foot { grid-row: 3; }
+.cf-date { display: flex; align-items: center; gap: 1.6cqw; white-space: nowrap; }
+/* 落款: the year's 干支 as a small red seal. */
+.cf-seal { display: inline-grid; place-items: center; flex: none; width: 6.6cqw; height: 6.6cqw; border-radius: 0.9cqw; background: #c7321f; color: #fffaf0; font: 400 4.6cqw/1 'Yuji Boku', serif; font-style: normal; letter-spacing: 0; box-shadow: inset 0 0 0 0.5cqw rgba(255, 250, 240, 0.55); }
+.cf[data-tone='shu'] .cf-seal { background: #fffaf0; color: #c7321f; box-shadow: inset 0 0 0 0.5cqw rgba(199, 50, 31, 0.5); }
+.cf[data-design='std'][data-greet='hny'] .cf-in { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+.cf[data-greet='hny'] .cf-greet { font-family: var(--display); font-weight: 900; line-height: 1.04; letter-spacing: 0.02em; }
+.cf[data-design='std'][data-greet='hny'] .cf-greet { grid-column: 1; grid-row: 1; white-space: normal; }
+.cf[data-design='std'][data-greet='hny'] .cf-art { grid-row: 2; }
+.cf[data-design='std'][data-greet='hny'] .cf-foot { grid-row: 3; }
+
+/* 筆: the greeting large in brush on paper, the stamp small in a corner, the date written down the side with its seal. */
+.cf[data-design='fude'] .cf-in {
+  display: block;
+  background:
+    radial-gradient(circle at 18% 22%, rgba(140, 110, 70, 0.07) 0 0.4cqw, transparent 0.5cqw) 0 0 / 9cqw 11cqw,
+    radial-gradient(circle at 70% 60%, rgba(140, 110, 70, 0.06) 0 0.3cqw, transparent 0.4cqw) 0 0 / 13cqw 7cqw,
+    var(--cf-bg);
+}
+.cf[data-design='fude'] .cf-art { position: absolute; top: 8cqw; left: 5cqw; width: 32cqw; max-width: none; }
+.cf[data-design='fude'] .cf-greet { position: absolute; top: 10cqw; right: 8cqw; }
+.cf[data-design='fude'][data-greet='hny'] .cf-greet { top: auto; bottom: 26cqw; left: 8cqw; right: 8cqw; white-space: normal; }
+.cf[data-design='fude'] .cf-foot { position: absolute; left: 8cqw; bottom: 7cqw; max-width: 40cqw; justify-items: start; gap: 3cqw; }
+.cf[data-design='fude']:not([data-greet='hny']) .cf-date { writing-mode: vertical-rl; font: 400 5.4cqw/1 'Yuji Boku', serif; letter-spacing: 0.08em; gap: 2.4cqw; }
+
+/* 丸窓: the stamp in a round window on a 青海波 (wave) ground, the greeting across beneath it. */
+.cf[data-design='maru'] .cf-in {
+  display: flex; flex-direction: column; align-items: center; text-align: center; padding: 9cqw 6cqw 7cqw;
+  --wave: color-mix(in srgb, var(--cf-ac) 20%, transparent);
+  background:
+    radial-gradient(circle at 50% 100%, transparent 0 1.8cqw, var(--wave) 1.8cqw 2.4cqw, transparent 2.4cqw 4.2cqw, var(--wave) 4.2cqw 4.8cqw, transparent 4.8cqw 6.6cqw, var(--wave) 6.6cqw 7.2cqw, transparent 7.2cqw) 0 0 / 14cqw 7cqw,
+    radial-gradient(circle at 50% 100%, transparent 0 1.8cqw, var(--wave) 1.8cqw 2.4cqw, transparent 2.4cqw 4.2cqw, var(--wave) 4.2cqw 4.8cqw, transparent 4.8cqw 6.6cqw, var(--wave) 6.6cqw 7.2cqw, transparent 7.2cqw) 7cqw 3.5cqw / 14cqw 7cqw,
+    var(--cf-bg);
+}
+.cf-window { flex: none; width: 70cqw; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; background: #fffaf0; box-shadow: 0 0 0 1.2cqw var(--cf-ac), 0 0 0 2.4cqw var(--cf-bg), 0 1.6cqw 4cqw 2.4cqw rgba(0, 0, 0, 0.18); }
+.cf[data-tone='washi'] .cf-window { background: #fff; }
+.cf[data-design='maru'] .cf-art { width: 76%; max-width: none; }
+.cf[data-design='maru'] .cf-greet { margin-top: 7cqw; padding: 1cqw 3cqw; border-radius: 2cqw; background: var(--cf-bg); }
+.cf[data-design='maru'] .cf-foot { margin-top: auto; justify-items: center; }
+
+/* 初日の出: the first sunrise behind Fuji, the stamp in front, the greeting across the sky. */
+.cf[data-design='fuji'] .cf-in { display: block; padding: 0; }
+.cf-scene { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cf[data-design='fuji'] .cf-greet { position: absolute; top: 8cqw; left: 0; right: 0; text-align: center; }
+.cf[data-design='fuji'] .cf-art { position: absolute; right: 5cqw; bottom: 13cqw; width: 40cqw; max-width: none; }
+.cf[data-design='fuji'] .cf-foot { position: absolute; left: 7cqw; right: 48cqw; bottom: 4.6cqw; color: #1f2433; gap: 0.6cqw; }
 .letter-face { width: min(230px, 72%); margin: 8px auto 16px; animation: stk-pop 0.7s 0.1s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
 .face-pick { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 14px; align-items: start; margin: 8px 0 16px; }
 .face-opts { display: grid; gap: 14px; }
 .face-greets, .face-tones { display: flex; flex-wrap: wrap; gap: 8px; }
 .face-greets button { min-height: 40px; padding: 0 12px; border-radius: 999px; border: 2px solid var(--line); background: #fff; font: 700 0.86rem var(--body); color: var(--ink); cursor: pointer; }
 .face-greets button[aria-pressed='true'] { border-color: var(--ai); background: var(--ai); color: #fff; }
+.face-designs button[aria-pressed='true'] { border-color: var(--shu); background: var(--shu); }
 .face-tones button { width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1.5px #cdbb98; cursor: pointer; }
 .face-tones button[aria-pressed='true'] { box-shadow: 0 0 0 3px var(--shu); }
 @media (max-width: 600px) {

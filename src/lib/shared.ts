@@ -70,30 +70,78 @@ export const isSticker = (s: unknown): s is string => typeof s === 'string' && (
  * the greeting and the paper colour. The id is the stored value.
  */
 export const GREETS = [
-  { id: 'akeome', label: 'あけおめ', text: 'あけましておめでとう！' },
-  { id: 'kinga', label: '謹賀新年', text: '謹賀新年' },
-  { id: 'yoroshiku', label: '今年もよろしく', text: '今年もよろしく' },
-  { id: 'hny', label: 'HAPPY NEW YEAR', text: 'HAPPY NEW YEAR' },
+  { id: 'akeome', label: 'あけおめ', text: 'あけましておめでとう！', v: ['あけまして', 'おめでとう！'], h: ['あけまして', 'おめでとう！'] },
+  { id: 'kinga', label: '謹賀新年', text: '謹賀新年', v: ['謹賀新年'], h: ['謹賀新年'] },
+  { id: 'yoroshiku', label: '今年もよろしく', text: '今年もよろしく', v: ['今年も', 'よろしく'], h: ['今年もよろしく'] },
+  // The two set phrases of a formal card: for teachers, bosses and older relatives.
+  { id: 'hatsuharu', label: '初春のおよろこび', text: '初春のおよろこびを申し上げます', v: ['初春の', 'およろこびを', '申し上げます'], h: ['初春のおよろこびを', '申し上げます'] },
+  { id: 'kinshin', label: '謹んで新春の', text: '謹んで新春のお慶びを申し上げます', v: ['謹んで', '新春の', 'お慶びを', '申し上げます'], h: ['謹んで新春のお慶びを', '申し上げます'] },
+  { id: 'hny', label: 'HAPPY NEW YEAR', text: 'HAPPY NEW YEAR', v: ['HAPPY NEW YEAR'], h: ['HAPPY', 'NEW YEAR'] },
+] as const
+/** The layout of the picture side. `std` is the one every letter had before the choice existed. */
+export const DESIGNS = [
+  { id: 'std', label: 'いつもの' },
+  { id: 'fude', label: '筆' },
+  { id: 'maru', label: '丸窓' },
+  { id: 'fuji', label: '初日の出' },
 ] as const
 /** `fg` is the small text on `bg`, `accent` the greeting. */
 export const TONES = [
-  { id: 'shu', label: '朱', bg: '#c2421f', fg: '#fff5e6', accent: '#ffffff' },
-  { id: 'momo', label: '桃', bg: '#f4b8ae', fg: '#1f2433', accent: '#1f2433' },
-  { id: 'ai', label: '藍', bg: '#22355e', fg: '#f6f1e7', accent: '#ebb84a' },
-  { id: 'washi', label: '和紙', bg: '#f6f1e7', fg: '#1f2433', accent: '#c2421f' },
-  { id: 'kin', label: '金', bg: '#ebb84a', fg: '#22355e', accent: '#22355e' },
+  { id: 'shu', label: '朱', bg: '#c2421f', fg: '#fff5e6', accent: '#ffffff', sun: '#ffd166' },
+  { id: 'momo', label: '桃', bg: '#f4b8ae', fg: '#1f2433', accent: '#1f2433', sun: '#e2462b' },
+  { id: 'ai', label: '藍', bg: '#22355e', fg: '#f6f1e7', accent: '#ebb84a', sun: '#f2b33d' },
+  { id: 'washi', label: '和紙', bg: '#f6f1e7', fg: '#1f2433', accent: '#c2421f', sun: '#d8432a' },
+  { id: 'kin', label: '金', bg: '#ebb84a', fg: '#22355e', accent: '#22355e', sun: '#c2421f' },
 ] as const
 export type Greet = (typeof GREETS)[number]
 export type Tone = (typeof TONES)[number]
+export type Design = (typeof DESIGNS)[number]
+export const isDesign = (d: unknown): d is Design['id'] => DESIGNS.some((x) => x.id === d)
 export const isGreet = (g: unknown): g is Greet['id'] => GREETS.some((x) => x.id === g)
 export const isTone = (t: unknown): t is Tone['id'] => TONES.some((x) => x.id === t)
 /** A letter's picture side. Letters written before it existed chose neither: they get the first greeting and a colour that follows their stamp. */
-export function faceOf(l: { sticker: string; greet?: string | null; tone?: string | null }): { greet: Greet; tone: Tone } {
+export function faceOf(l: { sticker: string; greet?: string | null; tone?: string | null; design?: string | null }): { greet: Greet; tone: Tone; design: Design } {
   const i = (STICKERS as readonly string[]).indexOf(l.sticker)
   return {
     greet: GREETS.find((x) => x.id === l.greet) ?? GREETS[0],
     tone: TONES.find((x) => x.id === l.tone) ?? TONES[Math.max(i, 0) % TONES.length],
+    design: DESIGNS.find((x) => x.id === l.design) ?? DESIGNS[0],
   }
+}
+
+/** Where each layout writes its greeting (in card widths, the card being 100 × 148), and how big it may get. */
+const GREET_BOX: Record<string, { vertical: boolean; w: number; h: number; cap: number }> = {
+  std: { vertical: true, w: 38, h: 132, cap: 22 },
+  fude: { vertical: true, w: 50, h: 118, cap: 30 },
+  maru: { vertical: false, w: 84, h: 28, cap: 11 },
+  fuji: { vertical: false, w: 84, h: 26, cap: 10.5 },
+}
+/**
+ * How a face writes its greeting: top to bottom in columns read from the right (later ones start 0.8 em lower, as a brush
+ * hand staggers them), or across in rows; and the largest size, in card widths, that fits its layout's box. HAPPY NEW YEAR
+ * always reads across. Shared by the card (CSS) and the album pictures (canvas), so both come out alike.
+ */
+export function greetFit(greet: Greet, design: Design): { vertical: boolean; lines: readonly string[]; size: number } {
+  const box = GREET_BOX[design.id]
+  const hny = greet.id === 'hny'
+  const vertical = box.vertical && !hny
+  const lines = vertical ? greet.v : greet.h
+  if (hny && box.vertical) return { vertical, lines, size: 13.4 }
+  // Latin is about half as wide as a kana.
+  const len = (s: string) => [...s].reduce((n, c) => n + (c.charCodeAt(0) < 0x2000 ? 0.62 : 1), 0)
+  const long = Math.max(...lines.map(len))
+  const size = vertical
+    ? Math.min(box.cap, box.h / (long + (lines.length > 1 ? 0.8 : 0)), box.w / (lines.length * 1.14))
+    : Math.min(box.cap, box.w / long, box.h / (lines.length * 1.16))
+  return { vertical, lines, size }
+}
+
+/** 初日の出: the first sunrise behind Fuji, drawn on the 100 × 148 card (the sun is a circle at 50, 70, radius 22). */
+export const FUJI = {
+  mountain: 'M-4 124 L36 74 Q50 62 64 74 L104 124 Z',
+  snow: 'M36 74 Q50 62 64 74 L58 80 L54 76 L50 82 L46 76 L42 80 Z',
+  mist: 'M-4 112 Q20 104 34 110 Q22 114 -4 118 Z M104 106 Q82 100 70 106 Q84 110 104 112 Z',
+  body: (dark: boolean) => (dark ? '#6b86bd' : '#2f4b82'),
 }
 
 /** ことしの一字: the characters offered to a friend to sum up the owner's year. They may also type one of their own. */
@@ -162,6 +210,14 @@ export const IDLE_DAYS = 396
 /** The zodiac sign of a year, for copy: 2027 is 未 (sheep). */
 const ETO = ['申', '酉', '戌', '亥', '子', '丑', '寅', '卯', '辰', '巳', '午', '未']
 export const etoOf = (year: number) => ETO[year % 12]
+const KANSUJI = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九']
+/** The year as a card dates it: 2027 → 令和九年 (2019 was its first year, 元年). */
+export function warekiOf(year: number) {
+  const n = year - 2018
+  if (n === 1) return '令和元年'
+  const t = Math.floor(n / 10)
+  return `令和${t ? `${t > 1 ? KANSUJI[t] : ''}十` : ''}${KANSUJI[n % 10]}年`
+}
 
 /** A link, an email or a phone number in a letter is refused. */
 export function hasContactOrLink(s: string) {

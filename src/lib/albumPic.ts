@@ -1,10 +1,10 @@
 // 年賀状アルバム as pictures to keep on the phone: 1080 px wide, in the post's own look. The first page opens with a
 // cover (the name, how many came, ことしの一字, the 絵馬), then every opened letter on a paper card, in the order they came.
 // Phones refuse very large canvases (iOS: about 16.7 million pixels), so a long album is cut into several pages.
-import { GREETS, STICKER_ART, etoOf, faceOf } from './shared'
-import { LOOKS, type Look, backdrop, brand, f, fit, loadImage, rr, shadowText } from './sharePic'
+import { FUJI, GREETS, STICKER_ART, etoOf, faceOf, greetFit, warekiOf } from './shared'
+import { LOOKS, type Look, backdrop, brand, brushFont, brushFonts, f, fit, loadImage, rakkan, rr, shadowText, vertical } from './sharePic'
 
-export type AlbumLetter = { from: string; sticker: string; greet?: string | null; tone?: string | null; body: string; image: string | null }
+export type AlbumLetter = { from: string; sticker: string; greet?: string | null; tone?: string | null; design?: string | null; body: string; image: string | null }
 export type AlbumInput = {
   name: string; theme: string; season: number
   letters: AlbumLetter[]
@@ -25,7 +25,6 @@ const PIC_MAX_H = 1100
 const FOOT = 150
 const FACE_W = 280
 const FACE_H = Math.round(FACE_W * 1.48)
-const MINCHO = `'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif`
 
 /** Never at the start of a line. */
 const NO_HEAD = '、。，．！？!?）)」』】〕々ー…ゝゞっゃゅょぁぃぅぇぉッャュョ'
@@ -128,58 +127,181 @@ function cover(m: CanvasRenderingContext2D, L: Look, p: AlbumInput): Item {
 }
 
 /** 絵柄面, as components/CardFace draws it (without the name, which stands beside it). `u` is a hundredth of its width. */
-function face(ctx: CanvasRenderingContext2D, l: AlbumLetter, stamp: HTMLImageElement | null, year: number, x: number, y: number) {
-  const { greet, tone } = faceOf(l)
-  const u = FACE_W / 100
-  const pad = 7 * u
+/** The stamp drawn `s` wide at (x, y), with a soft shadow; its character when it has no picture. */
+function art(ctx: CanvasRenderingContext2D, l: AlbumLetter, stamp: HTMLImageElement | null, x: number, y: number, s: number, u: number) {
   ctx.save()
-  ctx.fillStyle = tone.bg
-  rr(ctx, x, y, FACE_W, FACE_H, 3.4 * u)
-  ctx.fill()
-  ctx.strokeStyle = 'rgba(0,0,0,0.12)'
-  ctx.lineWidth = 2
-  ctx.stroke()
-  const hny = greet.id === 'hny'
-  let artX = x + pad
-  let artW = FACE_W - pad * 2
-  let artTop = y + pad
-  const artBottom = y + FACE_H - pad - (hny ? 0 : 8 * u)
-  ctx.fillStyle = tone.accent
-  if (hny) {
-    const s = 13.4 * u
-    ctx.font = f(900, s)
-    ctx.textAlign = 'left'
-    ;['HAPPY', 'NEW YEAR', String(year)].forEach((t, i) => ctx.fillText(t, x + pad, y + pad + s * 0.86 + i * s * 1.04))
-    artTop += s * 3.3
-  } else {
-    const s = (greet.id === 'kinga' ? 21 : greet.id === 'yoroshiku' ? 14.5 : 11.3) * u
-    const step = greet.id === 'kinga' ? s * 1.06 : s
-    ctx.font = greet.id === 'kinga' ? `800 ${s}px ${MINCHO}` : f(900, s)
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    Array.from(greet.text).forEach((ch, i) => ctx.fillText(ch, x + FACE_W - pad - s / 2, y + pad + s / 2 + i * step))
-    ctx.textBaseline = 'alphabetic'
-    artW -= s + 2 * u
-    ctx.fillStyle = tone.fg
-    ctx.textAlign = 'left'
-    ctx.font = f(700, 4.2 * u)
-    ctx.letterSpacing = `${0.42 * u}px`
-    ctx.fillText(greet.id === 'kinga' ? `${year}年 元旦` : `HAPPY NEW YEAR ${year}`, x + pad, y + FACE_H - pad)
-    ctx.letterSpacing = '0px'
-  }
-  const s = Math.min(artW, 62 * u, artBottom - artTop)
-  artX += (artW - s) / 2
-  const artY = artTop + (artBottom - artTop - s) / 2
   if (stamp) {
     ctx.shadowColor = 'rgba(0,0,0,0.25)'
     ctx.shadowBlur = 3 * u
     ctx.shadowOffsetY = 3 * u
-    ctx.drawImage(stamp, artX, artY, s, s)
+    ctx.drawImage(stamp, x, y, s, s)
   } else {
     ctx.font = f(700, s * 0.8)
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillText(l.sticker, artX + s / 2, artY + s / 2)
+    ctx.fillText(l.sticker, x + s / 2, y + s / 2)
+  }
+  ctx.restore()
+}
+
+/**
+ * The picture side as CardFace draws it (src/components/CardFace.tsx and the .cf rules in styles.css), in canvas: the
+ * same four layouts, greeting sizes from greetFit, the date as 令和 with the 干支 seal. Measures are in card widths (u).
+ */
+function face(ctx: CanvasRenderingContext2D, l: AlbumLetter, stamp: HTMLImageElement | null, year: number, x: number, y: number) {
+  const { greet, tone, design } = faceOf(l)
+  const d = design.id
+  const u = FACE_W / 100
+  const pad = 7 * u
+  const hny = greet.id === 'hny'
+  const g = greetFit(greet, design)
+  const gs = g.size * u
+  const greetFont = hny ? f(900, gs) : brushFont(gs)
+  ctx.save()
+  rr(ctx, x, y, FACE_W, FACE_H, 3.4 * u)
+  ctx.fillStyle = tone.bg
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(0,0,0,0.12)'
+  ctx.lineWidth = 2
+  ctx.stroke()
+  ctx.clip()
+
+  /** Columns from the right edge `right`, starting at `top`; returns the width they take. */
+  const columns = (right: number, top: number) => {
+    ctx.font = greetFont
+    ctx.fillStyle = tone.accent
+    g.lines.forEach((line, i) => vertical(ctx, line, right - gs * 0.57 - i * gs * 1.14, top + (i ? gs * 0.8 : 0), gs, 1))
+    return g.lines.length * gs * 1.14
+  }
+  /** Rows centred on the card from `top`; returns the bottom. */
+  const rows = (top: number, align: 'center' | 'left' = 'center', left = x + pad) => {
+    ctx.font = greetFont
+    ctx.fillStyle = tone.accent
+    ctx.textAlign = align
+    ctx.textBaseline = 'middle'
+    g.lines.forEach((line, i) => ctx.fillText(line, align === 'center' ? x + FACE_W / 2 : left, top + gs * 0.58 + i * gs * 1.16))
+    ctx.textBaseline = 'alphabetic'
+    return top + g.lines.length * gs * 1.16
+  }
+  /** 令和九年 元旦 and the seal on one line, its baseline at `base`. */
+  const dateLine = (left: number, base: number, color: string, align: 'left' | 'center' = 'left') => {
+    const label = hny ? String(year) : `${warekiOf(year)} 元旦`
+    ctx.font = f(700, 4.2 * u)
+    ctx.letterSpacing = `${0.42 * u}px`
+    const seal = 6.6 * u
+    const w = ctx.measureText(label).width + 1.6 * u + seal
+    const sx = align === 'center' ? left - w / 2 : left
+    ctx.fillStyle = color
+    ctx.textAlign = 'left'
+    ctx.fillText(label, sx, base)
+    ctx.letterSpacing = '0px'
+    rakkan(ctx, etoOf(year), sx + w - seal, base - seal * 0.82, seal)
+  }
+
+  if (d === 'fude') {
+    art(ctx, l, stamp, x + 5 * u, y + 8 * u, 32 * u, u)
+    if (hny) rows(y + FACE_H - 26 * u - g.lines.length * gs * 1.16, 'left', x + 8 * u)
+    else columns(x + FACE_W - 8 * u, y + 10 * u)
+    if (hny) dateLine(x + 8 * u, y + FACE_H - 7 * u, tone.fg)
+    else {
+      // The date written down the side, its seal beneath.
+      const ds = 5.4 * u
+      const label = `${warekiOf(year)} 元旦`
+      const seal = 6.6 * u
+      const top = y + FACE_H - 7 * u - seal - 2.4 * u - [...label].length * ds
+      ctx.font = brushFont(ds)
+      ctx.fillStyle = tone.fg
+      const end = vertical(ctx, label, x + 8 * u + seal / 2, top, ds, 1)
+      rakkan(ctx, etoOf(year), x + 8 * u, end - ds / 2 + 2.4 * u, seal)
+    }
+  } else if (d === 'maru') {
+    // 青海波: rings of waves on the paper colour.
+    ctx.strokeStyle = tone.accent
+    ctx.globalAlpha = 0.2
+    ctx.lineWidth = 0.6 * u
+    for (let row = 0; row * 3.5 * u < FACE_H + 7 * u; row++) {
+      for (let col = -1; col * 14 * u < FACE_W + 14 * u; col++) {
+        const cx = x + col * 14 * u + 7 * u + (row % 2 ? 7 * u : 0)
+        const cy = y + (row + 1) * 3.5 * u + (row % 2 ? 0 : 3.5 * u) - 3.5 * u
+        for (const r of [2.1, 4.5, 6.9]) {
+          ctx.beginPath()
+          ctx.arc(cx, cy, r * u, Math.PI, 0)
+          ctx.stroke()
+        }
+      }
+    }
+    ctx.globalAlpha = 1
+    const r = 35 * u
+    const cx = x + FACE_W / 2
+    const cy = y + 9 * u + r
+    ctx.save()
+    ctx.shadowColor = 'rgba(0,0,0,0.18)'
+    ctx.shadowBlur = 4 * u
+    ctx.shadowOffsetY = 1.6 * u
+    ctx.fillStyle = tone.bg
+    ctx.beginPath()
+    ctx.arc(cx, cy, r + 2.4 * u, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+    ctx.fillStyle = tone.accent
+    ctx.beginPath()
+    ctx.arc(cx, cy, r + 1.2 * u, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = tone.id === 'washi' ? '#ffffff' : '#fffaf0'
+    ctx.beginPath()
+    ctx.arc(cx, cy, r, 0, Math.PI * 2)
+    ctx.fill()
+    const s = r * 2 * 0.76
+    art(ctx, l, stamp, cx - s / 2, cy - s / 2, s, u)
+    // The greeting on a band of plain paper, so the waves don't run through it.
+    const top = cy + r + 7 * u
+    ctx.font = greetFont
+    const bw = Math.max(...g.lines.map((t) => ctx.measureText(t).width)) + 6 * u
+    ctx.fillStyle = tone.bg
+    rr(ctx, cx - bw / 2, top, bw, g.lines.length * gs * 1.16 + 2 * u, 2 * u)
+    ctx.fill()
+    rows(top + u)
+    dateLine(cx, y + FACE_H - 7 * u, tone.fg, 'center')
+  } else if (d === 'fuji') {
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.scale(u, u)
+    ctx.fillStyle = tone.sun
+    ctx.beginPath()
+    ctx.arc(50, 70, 22, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = FUJI.body(tone.id === 'ai')
+    ctx.fill(new Path2D(FUJI.mountain))
+    ctx.fillStyle = '#fffaf0'
+    ctx.fill(new Path2D(FUJI.snow))
+    ctx.globalAlpha = 0.7
+    ctx.fill(new Path2D(FUJI.mist))
+    ctx.globalAlpha = 1
+    ctx.fillRect(0, 124, 100, 24)
+    ctx.restore()
+    rows(y + 8 * u)
+    art(ctx, l, stamp, x + 55 * u, y + FACE_H - 53 * u, 40 * u, u)
+    dateLine(x + 7 * u, y + FACE_H - 6 * u, '#1f2433')
+  } else if (hny) {
+    // いつもの, HAPPY NEW YEAR: across the top, the stamp beneath, no date line.
+    const s = 13.4 * u
+    ctx.font = f(900, s)
+    ctx.fillStyle = tone.accent
+    ctx.textAlign = 'left'
+    ;['HAPPY', 'NEW YEAR', String(year)].forEach((t, i) => ctx.fillText(t, x + pad, y + pad + s * 0.86 + i * s * 1.04))
+    const top = y + pad + s * 3.3
+    const bottom = y + FACE_H - pad
+    const a = Math.min(FACE_W - pad * 2, 62 * u, bottom - top)
+    art(ctx, l, stamp, x + (FACE_W - a) / 2, top + (bottom - top - a) / 2, a, u)
+  } else {
+    // いつもの: the greeting down the right, the stamp in the space left of it, the date at the foot.
+    const used = columns(x + FACE_W - pad, y + pad)
+    const w = FACE_W - pad * 2 - used - 2 * u
+    const top = y + pad
+    const bottom = y + FACE_H - pad - 9 * u
+    const a = Math.min(w, 62 * u, bottom - top)
+    art(ctx, l, stamp, x + pad + (w - a) / 2, top + (bottom - top - a) / 2, a, u)
+    dateLine(x + pad, y + FACE_H - pad, tone.fg)
   }
   ctx.restore()
 }
@@ -243,8 +365,8 @@ export async function makeAlbumPics(
 ): Promise<Blob[]> {
   const L = LOOKS[p.theme] ?? LOOKS.frost
   // Fontsource splits the Japanese font into many subsets: ask for the exact characters drawn so each subset is in before drawing.
-  const text = `${p.name}${p.wish ?? ''}${p.kanji.map((x) => x.k).join('')}${p.letters.map((l) => l.from + l.body).join('')}謹賀新年通の年賀状アルバム友だちがえらんだ一字人絵馬応援よりあけおめポストakeomepost.com・/${GREETS.map((g) => g.text).join('')}元旦${etoOf(p.season)}0123456789`
-  await Promise.all([document.fonts?.load(f(900, 40), text), document.fonts?.load(f(700, 40), text), document.fonts?.load(f(500, 40), text)]).catch(() => {})
+  const text = `${p.name}${p.wish ?? ''}${p.kanji.map((x) => x.k).join('')}${p.letters.map((l) => l.from + l.body).join('')}謹賀新年通の年賀状アルバム友だちがえらんだ一字人絵馬応援よりあけおめポストakeomepost.com・/${GREETS.map((g) => g.text).join('')}元旦${warekiOf(p.season)}${etoOf(p.season)}0123456789`
+  await Promise.all([document.fonts?.load(f(900, 40), text), document.fonts?.load(f(700, 40), text), document.fonts?.load(f(500, 40), text), brushFonts(`${GREETS.map((g) => g.text).join('')}${warekiOf(p.season)}元旦${etoOf(p.season)}`)]).catch(() => {})
   const measure = document.createElement('canvas').getContext('2d')!
   const stamps = new Map<string, HTMLImageElement | null>()
   const [logo] = await Promise.all([
