@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import { api, errorText, ownerKey, track, writerKey } from '../lib/client'
+import { api, errorText, ownerKey, shareUrl, track, writerKey } from '../lib/client'
 import { KANJI, LIMITS, isKanji } from '../lib/shared'
+import { makeKanjiPic } from '../lib/sharePic'
+import { PicViewer, ShareIcon, lineHref, openOut, usePics, xHref } from './Share'
 
 type Props = {
   post: {
-    id: string; season: number; isOwner: boolean
+    id: string; name: string; theme: string; season: number; isOwner: boolean
     wish: string | null; cheers: number; cheered: boolean
     kanji: { k: string; n: number }[]; myKanji: string | null
   }
@@ -121,6 +123,7 @@ function KanjiCard({ post, owner, flash, reload }: Props) {
               ) : (
                 <p className="year-sub kanji-hint">気になる字は、タップして消せます。</p>
               )}
+              <KanjiSend post={post} />
             </>
           ) : post.kanji.length > 1 && (
             <ul className="kanji-tally">
@@ -139,6 +142,55 @@ function KanjiCard({ post, owner, flash, reload }: Props) {
         </button>
       )}
     </section>
+  )
+}
+
+/**
+ * Owner: show the character friends picked. The picture is for stories; LINE and X take words and the link. Every way
+ * leads back to this post, where whoever sees it can pick a character too (and so finds the post to write in).
+ */
+function KanjiSend({ post }: { post: Props['post'] }) {
+  const pics = usePics()
+  const top = post.kanji[0]
+  if (!top) return null
+  const year = post.season - 1
+  const total = post.kanji.reduce((s, x) => s + x.n, 0)
+  const text = `友だちがえらんだ、わたしの${year}年の漢字は「${top.k}」でした（${total}人）。あなたなら何の字にする？`
+  const link = (via: string) => shareUrl(post.id, via, 'kanji')
+  const id = `kanji:${post.id}:${post.theme}:${post.kanji.slice(0, 6).map((x) => x.k + x.n).join(',')}`
+  const make = () => makeKanjiPic({ id: post.id, theme: post.theme, season: post.season, kanji: post.kanji })
+  const prepare = () => pics.prepare(id, make)
+  const send = (via: string, url: string) => {
+    track('kanji_shared', { via, kanji: top.k })
+    openOut(url)
+  }
+  return (
+    <div className="kanji-send">
+      <p className="year-sub">この字を見せて、みんなにもえらんでもらおう</p>
+      <div className="kanji-send-row">
+        <button
+          type="button"
+          className="btn btn-ig btn-small"
+          onPointerEnter={prepare}
+          onTouchStart={prepare}
+          disabled={pics.busy === 'kanji'}
+          onClick={() => {
+            track('kanji_shared', { via: 'instagram', kanji: top.k })
+            pics.share('kanji', id, make, { via: 'instagram', file: `akeomepost-${post.id}-kanji.png`, link: link('instagram') })
+          }}
+        >
+          <span className="sh-ic">{ShareIcon.instagram}</span>
+          {pics.busy === 'kanji' ? 'つくっています…' : 'ストーリー'}
+        </button>
+        <button type="button" className="btn btn-green btn-small" onClick={() => send('line', lineHref(text, link('line')))}>
+          <span className="sh-ic">{ShareIcon.line}</span>LINE
+        </button>
+        <button type="button" className="btn btn-ghost btn-small" onClick={() => send('x', xHref(text, link('x')))}>
+          X
+        </button>
+      </div>
+      {pics.shown && <PicViewer shown={pics.shown} post={post} onClose={pics.close} />}
+    </div>
   )
 }
 

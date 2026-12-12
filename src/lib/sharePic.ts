@@ -2,6 +2,11 @@
 //   invite: 1080×1920 for Instagram / TikTok stories. Links in those can't always be tapped, so the post code is printed on it
 //           and friends type it at akeomepost.com/code. Sealed cards show only their stamp, never a name or a word of the letter.
 //   result: after New Year's Day, "N通の年賀状が届きました" with the stamps that came: 1080×1920 for stories, 1080×1080 for X and LINE.
+//   kanji:  ことしの一字, the character the owner's friends picked most for their year, in brush on washi with a red seal (the
+//           way the year's kanji is shown each December), 1080×1920 for stories, with the post code so the owner's followers
+//           can pick one too.
+//   kuji:   a writer's おみくじ as a long slip written top to bottom, 1080×1920 for stories. No names: it points at the site.
+//   Both carry the coming year's 干支.
 import { STICKER_ART, etoOf, formatCode, isUnlocked, matsuEnd } from './shared'
 
 export type Look = { bg: [string, string]; frame: [string, string]; edge: string; rec: string; rim: string; accent: string }
@@ -18,8 +23,10 @@ const CARD = [['#fffefa', '#f3ead9'], ['#fffaf6', '#f6e3d8'], ['#fdfcf6', '#ebe7
 export const FONT = `'Zen Maru Gothic', 'Hiragino Maru Gothic ProN', 'Hiragino Sans', sans-serif`
 export const f = (w: number, s: number) => `${w} ${s}px ${FONT}`
 
-export type PicKind = 'invite' | 'result-story' | 'result-square'
+export type PicKind = 'invite' | 'result-story' | 'result-square' | 'kanji' | 'kuji'
 export type PicInput = { id: string; name: string; theme: string; season: number; stickers: string[]; daysLeft?: number }
+export type KanjiPicInput = { id: string; theme: string; season: number; kanji: { k: string; n: number }[] }
+export type KujiPicInput = { theme: string; season: number; rank: string; word: string; item: string }
 
 export function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
@@ -457,4 +464,302 @@ export async function makeArtPic(art: Blob, from: string, season: number, theme:
   shadowText(ctx, 'お年賀イラストが届きました', W / 2, y + 66, L.accent)
   brand(ctx, logo, W / 2, H - 40, 30)
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('canvas'))), 'image/png'))
+}
+
+function canvasOf(W: number, H: number) {
+  const canvas = document.createElement('canvas')
+  canvas.width = W
+  canvas.height = H
+  return { canvas, ctx: canvas.getContext('2d')! }
+}
+const png = (canvas: HTMLCanvasElement) =>
+  new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('canvas'))), 'image/png'))
+async function fonts(text: string) {
+  await Promise.all([document.fonts?.load(f(900, 40), text), document.fonts?.load(f(700, 40), text)]).catch(() => {})
+}
+
+/* ---------- brush, paper and the year's animal ---------- */
+
+const BRUSH = `'Yuji Boku', ${FONT}`
+const brushFont = (s: number) => `400 ${s}px ${BRUSH}`
+/** The brush font only comes with these pictures: its stylesheet loads on first use, then only the glyphs drawn. */
+async function brushFonts(text: string) {
+  await import('@fontsource/yuji-boku/400.css').catch(() => {})
+  await document.fonts?.load(brushFont(40), text).catch(() => {})
+}
+
+/** The 干支 of the coming year as a picture, where a stamp of it exists. */
+const ETO_ART: Record<string, string> = { 未: 'hitsuji' }
+async function etoArt(season: number) {
+  const file = ETO_ART[etoOf(season)]
+  return file ? loadImage(`/stickers/${file}.webp`) : null
+}
+/** The animal sitting on a corner, or its character in a red circle when there is no picture of it. */
+function eto(ctx: CanvasRenderingContext2D, img: HTMLImageElement | null, season: number, cx: number, cy: number, size: number) {
+  ctx.save()
+  ctx.shadowColor = 'rgba(0,0,0,0.35)'
+  ctx.shadowBlur = 24
+  ctx.shadowOffsetY = 10
+  if (img) {
+    ctx.translate(cx, cy)
+    ctx.rotate(0.08)
+    ctx.drawImage(img, -size / 2, -size / 2, size, size)
+  } else {
+    ctx.fillStyle = '#dd5530'
+    ctx.beginPath()
+    ctx.arc(cx, cy, size * 0.38, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.shadowColor = 'transparent'
+    ctx.fillStyle = '#ffffff'
+    ctx.font = brushFont(size * 0.44)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(etoOf(season), cx, cy + size * 0.02)
+  }
+  ctx.restore()
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'alphabetic'
+}
+
+/** A sheet of washi: warm white with faint fibres, on a soft shadow. */
+function washi(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, tilt: number) {
+  ctx.save()
+  ctx.translate(x + w / 2, y + h / 2)
+  ctx.rotate(tilt)
+  ctx.translate(-w / 2, -h / 2)
+  ctx.save()
+  ctx.shadowColor = 'rgba(0,0,0,0.45)'
+  ctx.shadowBlur = 50
+  ctx.shadowOffsetY = 24
+  ctx.fillStyle = '#efe6d2'
+  ctx.fillRect(0, 0, w, h)
+  ctx.restore()
+  const g = ctx.createLinearGradient(0, 0, w, h)
+  g.addColorStop(0, '#fffdf6')
+  g.addColorStop(1, '#f4ecdb')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, w, h)
+  // Fibres at fixed places, so a picture comes out the same every time.
+  ctx.strokeStyle = 'rgba(150,120,80,0.10)'
+  ctx.lineWidth = 2
+  for (let i = 0; i < 90; i++) {
+    const fx = (i * 389 + 53) % w
+    const fy = (i * 613 + 17) % h
+    const a = ((i * 37) % 314) / 100
+    const l = 14 + (i % 5) * 9
+    ctx.beginPath()
+    ctx.moveTo(fx, fy)
+    ctx.quadraticCurveTo(fx + Math.cos(a) * l * 0.5 + 4, fy + Math.sin(a) * l * 0.5 - 3, fx + Math.cos(a) * l, fy + Math.sin(a) * l)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+/** A red 落款 seal with one character, slightly uneven like a stamp. */
+function rakkan(ctx: CanvasRenderingContext2D, k: string, x: number, y: number, s: number) {
+  ctx.save()
+  ctx.globalAlpha = 0.9
+  ctx.fillStyle = '#c7321f'
+  rr(ctx, x, y, s, s, s * 0.08)
+  ctx.fill()
+  ctx.strokeStyle = '#fffdf6'
+  ctx.lineWidth = s * 0.05
+  rr(ctx, x + s * 0.1, y + s * 0.1, s * 0.8, s * 0.8, s * 0.04)
+  ctx.stroke()
+  ctx.fillStyle = '#fffdf6'
+  ctx.font = brushFont(s * 0.6)
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(k, x + s / 2, y + s / 2 + s * 0.03)
+  ctx.restore()
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'alphabetic'
+}
+
+/** Writes top to bottom from (x, y), the centre of the column: 、。 sit at the top right of their cell, ー and brackets turn. */
+function vertical(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, gap = 1.08) {
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  let cy = y + size / 2
+  for (const ch of text) {
+    if ('、。'.includes(ch)) ctx.fillText(ch, x + size * 0.6, cy - size * 0.55)
+    else if ('ー－〜～「」（）'.includes(ch)) {
+      ctx.save()
+      ctx.translate(x, cy)
+      ctx.rotate(Math.PI / 2)
+      ctx.fillText(ch, 0, 0)
+      ctx.restore()
+    } else if ('ぁぃぅぇぉっゃゅょァィゥェォッャュョ'.includes(ch)) ctx.fillText(ch, x + size * 0.12, cy - size * 0.1)
+    else ctx.fillText(ch, x, cy)
+    cy += '、。'.includes(ch) ? size * 0.45 : size * gap
+  }
+  ctx.textBaseline = 'alphabetic'
+  return cy
+}
+
+export async function makeKanjiPic(p: KanjiPicInput): Promise<Blob> {
+  const L = LOOKS[p.theme] ?? LOOKS.frost
+  const W = 1080
+  const H = 1920
+  const { canvas, ctx } = canvasOf(W, H)
+  const year = p.season - 1
+  const total = p.kanji.reduce((s, x) => s + x.n, 0)
+  const [top, ...rest] = p.kanji
+  const chars = p.kanji.map((x) => x.k).join('')
+  await Promise.all([
+    fonts(`${chars}${year}友だちがえらんだわたしの年の一字人がえらびましたあなたなら、何の字？コードakeomepost.com/codeで入力あけおめポスト0123456789ABCDEFGHJKMNPQRSTUVWXYZ`),
+    brushFonts(`${chars}賀${etoOf(p.season)}`),
+  ])
+  const [logo, animal] = await Promise.all([loadImage('/favicon.svg'), etoArt(p.season)])
+
+  backdrop(ctx, L, W, H)
+  ctx.textAlign = 'center'
+  // Instagram and TikTok cover about the top 220 px and bottom 300 px with their own buttons: keep words out of there.
+  ctx.font = f(900, 60)
+  shadowText(ctx, '友だちがえらんだ', W / 2, 300)
+  shadowText(ctx, `わたしの${year}年の一字`, W / 2, 384, L.accent)
+
+  // The character in brush on washi, as the year's kanji is shown each December, with a red seal.
+  const pw = 620
+  const ph = 680
+  const px = (W - pw) / 2
+  const py = 440
+  washi(ctx, px, py, pw, ph, -0.012)
+  ctx.save()
+  ctx.translate(W / 2, py + ph / 2)
+  ctx.rotate(-0.012)
+  ctx.fillStyle = '#1b1712'
+  ctx.font = brushFont(480)
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(top.k, 0, -10)
+  ctx.restore()
+  rakkan(ctx, '賀', px + 40, py + ph - 130, 86)
+  eto(ctx, animal, p.season, px + pw + 4, py + ph - 70, 200)
+
+  ctx.textAlign = 'center'
+  ctx.fillStyle = '#ffffff'
+  ctx.font = f(900, 46)
+  ctx.fillText(`${total}人がえらびました`, W / 2, 1196)
+  // The next characters as small chips, as many as fit on one line.
+  const chips = rest.slice(0, 5)
+  if (chips.length) {
+    const cw = 146
+    const gap = 16
+    const x0 = W / 2 - (chips.length * cw + (chips.length - 1) * gap) / 2
+    chips.forEach((x, i) => {
+      const cx = x0 + i * (cw + gap)
+      ctx.fillStyle = 'rgba(0,0,0,0.28)'
+      rr(ctx, cx, 1226, cw, 72, 36)
+      ctx.fill()
+      ctx.fillStyle = '#ffffff'
+      ctx.font = brushFont(44)
+      ctx.textAlign = 'right'
+      ctx.fillText(x.k, cx + cw / 2 + 10, 1278)
+      ctx.fillStyle = L.accent
+      ctx.font = f(700, 30)
+      ctx.textAlign = 'left'
+      ctx.fillText(String(x.n), cx + cw / 2 + 20, 1274)
+      ctx.textAlign = 'center'
+    })
+  }
+  ctx.font = f(900, 50)
+  shadowText(ctx, 'あなたなら、何の字？', W / 2, chips.length ? 1380 : 1330, L.accent)
+  const pyl = chips.length ? 1412 : 1362
+  pill(ctx, 'コード', formatCode(p.id), 180, pyl, W - 360, 110)
+  ctx.fillStyle = '#ffffff'
+  ctx.font = f(700, 32)
+  ctx.fillText('akeomepost.com/code で入力', W / 2, pyl + 164)
+  brand(ctx, logo, W / 2, pyl + 250, 32)
+  return png(canvas)
+}
+
+export async function makeKujiPic(p: KujiPicInput): Promise<Blob> {
+  const L = LOOKS[p.theme] ?? LOOKS.frost
+  const W = 1080
+  const H = 1920
+  const { canvas, ctx } = canvasOf(W, H)
+  const e = etoOf(p.season)
+  await Promise.all([
+    fonts(`${p.season}年（${e}年）のおみくじ${p.word}ラッキーアイテム${p.item}年賀状を書くと引けるakeomepost.comあけおめポスト`),
+    brushFonts(`${p.rank}御神籤${e}`),
+  ])
+  const [logo, animal] = await Promise.all([loadImage('/favicon.svg'), etoArt(p.season)])
+
+  backdrop(ctx, L, W, H)
+  ctx.textAlign = 'center'
+  ctx.fillStyle = L.accent
+  ctx.font = f(700, 38)
+  ctx.letterSpacing = '6px'
+  ctx.fillText(`${p.season}年（${e}年）のおみくじ`, W / 2, 262)
+  ctx.letterSpacing = '0px'
+
+  // A long, narrow slip written top to bottom, read right to left, like the ones tied at a shrine.
+  const sw = 540
+  const sh = 1160
+  const sx = (W - sw) / 2
+  const sy = 320
+  const tilt = 0.014
+  washi(ctx, sx, sy, sw, sh, tilt)
+  ctx.save()
+  ctx.translate(sx + sw / 2, sy + sh / 2)
+  ctx.rotate(tilt)
+  ctx.translate(-sw / 2, -sh / 2)
+  // Red frame.
+  ctx.strokeStyle = '#c7321f'
+  ctx.lineWidth = 5
+  ctx.strokeRect(24, 24, sw - 48, sh - 48)
+  ctx.lineWidth = 1.5
+  ctx.strokeRect(34, 34, sw - 68, sh - 68)
+  // Heading: 御神籤 across the top, then the fortune large in brush, stacked.
+  ctx.fillStyle = '#c7321f'
+  ctx.font = brushFont(40)
+  ctx.textAlign = 'center'
+  ctx.letterSpacing = '14px'
+  ctx.fillText('御神籤', sw / 2 + 7, 96)
+  ctx.letterSpacing = '0px'
+  ctx.fillRect(60, 120, sw - 120, 3)
+  const rs = p.rank.length > 1 ? 168 : 210
+  ctx.fillStyle = '#1b1712'
+  ctx.font = brushFont(rs)
+  const rankEnd = vertical(ctx, p.rank, sw / 2, 150, rs, 1)
+  ctx.fillStyle = '#c7321f'
+  const div = Math.max(rankEnd + 10, 500)
+  ctx.fillRect(60, div, sw - 120, 3)
+
+  // Body, right to left: the saying, one phrase a column; then the lucky item.
+  const cols = p.word.match(/[^、。]+[、。]?/g) ?? [p.word]
+  const room = sh - div - 70
+  const longest = Math.max(...cols.map((c) => [...c].length), 8)
+  const size = Math.min(46, Math.floor(room / (longest * 1.08 + 0.4)))
+  ctx.fillStyle = '#1b1712'
+  ctx.font = f(700, size)
+  const step = size * 1.55
+  let x = sw - 90
+  for (const c of cols) {
+    vertical(ctx, c, x, div + 36, size)
+    x -= step
+  }
+  x -= size * 0.4
+  ctx.fillStyle = '#8a7556'
+  ctx.font = f(700, Math.round(size * 0.72))
+  vertical(ctx, 'ラッキーアイテム', x, div + 36, Math.round(size * 0.72))
+  x -= step * 0.9
+  ctx.fillStyle = '#1b1712'
+  ctx.font = f(900, size)
+  vertical(ctx, p.item, x, div + 36, size)
+  ctx.restore()
+
+  // Bottom left of the slip: the writing runs from the right and leaves it free.
+  eto(ctx, animal, p.season, sx - 10, sy + sh - 100, 200)
+
+  ctx.textAlign = 'center'
+  ctx.fillStyle = '#ffffff'
+  ctx.font = f(900, 42)
+  ctx.fillText('年賀状を書くと引けるおみくじ', W / 2, 1564)
+  ctx.fillStyle = 'rgba(255,255,255,0.85)'
+  ctx.font = f(700, 34)
+  ctx.fillText('akeomepost.com', W / 2, 1618)
+  brand(ctx, logo, W / 2, 1708, 32)
+  return png(canvas)
 }

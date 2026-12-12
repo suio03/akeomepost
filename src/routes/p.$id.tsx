@@ -8,14 +8,14 @@ import { CardFace } from '../components/CardFace'
 import { CreateForm, SWATCH } from '../components/CreateForm'
 import { YearCards } from '../components/YearCards'
 import { type Kuji, drawKuji, kujiOf, kujiText } from '../lib/kuji'
-import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, useSharePic, xHref, lettersStep } from '../components/Share'
+import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, usePics, useSharePic, xHref, lettersStep } from '../components/Share'
 import {
   ApiError, ERRORS, markRewardSeen, markSeen, rewardSeen, seenOf, IN_APP_NAME, api, draftCameBack, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
   ownerUrl, postUrl, rememberOwned, savePictures, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, type InApp,
 } from '../lib/client'
 import { GREETS, LIMITS, REPORT_REASONS, REWARD_THEMES, THEMES, TONES, STICKERS, STICKER_ART, etoOf, faceOf, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
 import { prepareImage, type Prepared } from '../lib/compressImage'
-import { makeArtPic } from '../lib/sharePic'
+import { makeArtPic, makeKujiPic } from '../lib/sharePic'
 
 type Letter = {
   id: number; from: string; sticker: string; mine: boolean; opened: boolean; body: string | null
@@ -1227,6 +1227,7 @@ function GiftReceive({
 function KujiCard({ post }: { post: Post }) {
   const [kuji, setKuji] = useState<Kuji | null>(null)
   const [fresh, setFresh] = useState(false)
+  const pics = usePics()
   useEffect(() => setKuji(kujiOf(post.season)), [post.season])
   if (!kuji) {
     return (
@@ -1254,6 +1255,9 @@ function KujiCard({ post }: { post: Post }) {
   const t = kujiText(kuji)
   const owner = ownerName(post.name)
   const text = `${post.season}年のおみくじは「${t.rank}」でした🎍 ${owner ? `${owner}の` : ''}あけおめポストに年賀状を書くと引けるよ`
+  // The story picture names no one; the copied link (for the Link sticker) leads to the post it was drawn on.
+  const picId = `kuji:${post.season}:${post.theme}:${kuji.rank}:${kuji.word}:${kuji.item}`
+  const makePic = () => makeKujiPic({ theme: post.theme, season: post.season, rank: t.rank, word: t.word, item: t.item })
   return (
     <div className={`kuji${fresh ? ' fresh' : ''}`} role="status">
       <p className="kuji-kicker">{post.season}年のおみくじ</p>
@@ -1270,12 +1274,27 @@ function KujiCard({ post }: { post: Post }) {
         </button>
         <button
           type="button"
+          className="btn btn-ig btn-small"
+          onPointerEnter={() => pics.prepare(picId, makePic)}
+          onTouchStart={() => pics.prepare(picId, makePic)}
+          disabled={pics.busy === 'kuji'}
+          onClick={() => {
+            track('kuji_shared', { via: 'instagram', rank: t.key })
+            pics.share('kuji', picId, makePic, { via: 'instagram', file: `akeomepost-kuji-${post.season}.png`, link: shareUrl(post.id, 'instagram', 'kuji') })
+          }}
+        >
+          <span className="sh-ic">{ShareIcon.instagram}</span>
+          {pics.busy === 'kuji' ? 'つくっています…' : 'ストーリーに'}
+        </button>
+        <button
+          type="button"
           className="btn btn-ghost btn-small"
           onClick={() => { track('kuji_shared', { via: 'x', rank: t.key }); openOut(xHref(text, shareUrl(post.id, 'x', 'kuji'))) }}
         >
           Xに書く
         </button>
       </div>
+      {pics.shown && <PicViewer shown={pics.shown} post={post} onClose={pics.close} />}
     </div>
   )
 }

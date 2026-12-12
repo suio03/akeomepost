@@ -92,6 +92,7 @@ p { margin: 0 0 1em; }
 .btn-red { background: linear-gradient(#ee7046, var(--shu) 55%, var(--shu-2)); color: #fff; --edge: var(--shu-e); --glow: rgba(138, 43, 18, 0.3); }
 .btn-gold { background: linear-gradient(#ffe08f, var(--kin)); color: #3a2a08; --edge: var(--kin-e); --glow: rgba(120, 85, 15, 0.28); }
 .btn-green { background: #06c755; color: #fff; --edge: #04913e; --glow: rgba(4, 145, 62, 0.28); }
+.btn-ig { background: linear-gradient(100deg, #f58529, #dd2a7b 50%, #8134af); color: #fff; --edge: #8a1f5a; --glow: rgba(221, 42, 123, 0.28); }
 .btn-red::after, .btn-gold::after {
   content: ''; position: absolute; left: 16px; right: 16px; top: 5px; height: 36%; max-height: 12px; border-radius: 999px;
   background: linear-gradient(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0)); pointer-events: none;
@@ -504,6 +505,10 @@ section.block { padding: 80px 0 0; }
 .kanji-tally button[aria-pressed='true'] b { color: var(--ink); }
 .kanji-drop { margin-top: 10px; }
 .kanji-hint { margin: 10px 0 0; font-size: 0.8rem; opacity: 0.7; }
+.kanji-send { margin-top: 14px; padding-top: 14px; border-top: 1px dashed rgba(255, 255, 255, 0.25); }
+.kanji-send .year-sub { margin-bottom: 10px; }
+.kanji-send-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.kanji-send-row .btn-ghost { color: #fff; }
 .kanji-own { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; max-width: 420px; margin: 14px auto 0; }
 .kanji-own label { font-size: 0.84rem; opacity: 0.86; }
 .kanji-own .input { width: 92px; min-height: 40px; padding: 0 10px; text-align: center; font-weight: 900; font-size: 1.05rem; }
@@ -578,6 +583,9 @@ section.block { padding: 80px 0 0; }
 .t-img .sh-ic { background: var(--shu); }
 .t-line .sh-ic { background: #06c755; padding: 5px; }
 .send-note { margin: 0; text-align: center; font-size: 0.85rem; opacity: 0.85; }
+.send-ig { display: grid; justify-items: center; gap: 6px; padding: 12px; border-radius: 14px; background: rgba(221, 42, 123, 0.12); border: 1px solid rgba(221, 42, 123, 0.35); text-align: center; }
+.send-ig p { margin: 0; font-size: 0.85rem; }
+.send-ig .btn-ghost { margin-top: 4px; }
 .send-code { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px 10px; font-size: 0.85rem; text-align: center; }
 .send-code span { opacity: 0.8; font-weight: 700; }
 .send-code b { font: 900 1.15rem var(--display); letter-spacing: 0.12em; }
@@ -904,7 +912,7 @@ section.block { padding: 80px 0 0; }
   .send-grid { grid-template-columns: repeat(4, 1fr); gap: 6px; }
   .send-tile { min-height: 70px; font-size: 0.74rem; padding: 8px 2px; border-radius: 14px; }
   .send-tile .sh-ic { width: 34px; height: 34px; padding: 7px; }
-  .send-panel:has(.t-more) .send-grid { grid-template-columns: repeat(5, 1fr); }
+  .send-panel:not(:has(.t-more)) .send-grid { grid-template-columns: repeat(3, 1fr); }
   .result-card .send-grid { grid-template-columns: repeat(4, 1fr); }
 
   /* Write modal: stamps scroll sideways in two rows so the message box is on the first screen. */
