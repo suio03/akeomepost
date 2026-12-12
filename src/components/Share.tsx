@@ -158,7 +158,9 @@ export function usePics() {
     if (shown) URL.revokeObjectURL(shown.url)
     setShown(null)
   }
-  return { share, prepare, busy, shown, close }
+  /** The picture itself, for a preview: the same one share sends. */
+  const load = (id: string, make: () => Promise<Blob>) => get(id, make)
+  return { share, prepare, load, busy, shown, close }
 }
 
 /** The post's own pictures: the story invite and, after New Year, how many cards came. */

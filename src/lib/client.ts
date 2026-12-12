@@ -115,6 +115,14 @@ export function markRewardSeen(id: string, at: number) {
   write('ap_rewards', all)
 }
 
+/** The characters this browser already asked the owner to share, per post: one ask for each character that comes out on top. */
+export const kanjiNudged = (id: string) => read<Record<string, string[]>>('ap_kanji_nudge', {})[id] ?? []
+export function markKanjiNudged(id: string, k: string) {
+  const all = read<Record<string, string[]>>('ap_kanji_nudge', {})
+  all[id] = [...(all[id] ?? []), k].slice(-12)
+  write('ap_kanji_nudge', all)
+}
+
 /** What an owner had on a post when this browser last showed it: the newest letter's id, the characters chosen, the cheers. */
 export type Seen = { letter: number; kanji: number; cheers: number }
 export const seenOf = (id: string) => read<Record<string, Seen>>('ap_seen', {})[id] ?? null

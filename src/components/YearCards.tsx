@@ -1,8 +1,8 @@
-import { useState } from 'react'
-import { api, errorText, ownerKey, shareUrl, track, writerKey } from '../lib/client'
+import { useEffect, useState } from 'react'
+import { api, errorText, kanjiNudged, markKanjiNudged, ownerKey, shareUrl, track, writerKey } from '../lib/client'
 import { KANJI, LIMITS, isKanji } from '../lib/shared'
 import { makeKanjiPic } from '../lib/sharePic'
-import { PicViewer, ShareIcon, lineHref, openOut, usePics, xHref } from './Share'
+import { PicViewer, ShareIcon, Sheet, lineHref, openOut, usePics, xHref } from './Share'
 
 type Props = {
   post: {
@@ -149,20 +149,59 @@ function KanjiCard({ post, owner, flash, reload }: Props) {
  * Owner: show the character friends picked. The picture is for stories; LINE and X take words and the link. Every way
  * leads back to this post, where whoever sees it can pick a character too (and so finds the post to write in).
  */
+/** Votes before the owner is asked, unprompted, to show the character. */
+const NUDGE_AT = 3
+
 function KanjiSend({ post }: { post: Props['post'] }) {
   const pics = usePics()
   const top = post.kanji[0]
-  if (!top) return null
-  const year = post.season - 1
   const total = post.kanji.reduce((s, x) => s + x.n, 0)
-  const text = `友だちがえらんだ、わたしの${year}年の漢字は「${top.k}」でした（${total}人）。あなたなら何の字にする？`
-  const link = (via: string) => shareUrl(post.id, via, 'kanji')
+  /** The ask, with the picture once it is drawn. */
+  const [ask, setAsk] = useState<{ url: string | null } | null>(null)
   const id = `kanji:${post.id}:${post.theme}:${post.kanji.slice(0, 6).map((x) => x.k + x.n).join(',')}`
   const make = () => makeKanjiPic({ id: post.id, theme: post.theme, season: post.season, kanji: post.kanji })
+
+  // Once enough friends have picked, and again whenever another character comes out on top: ask to show it, with the picture.
+  useEffect(() => {
+    if (!top || total < NUDGE_AT || kanjiNudged(post.id).includes(top.k)) return
+    let url: string | null = null
+    let gone = false
+    const t = setTimeout(() => {
+      // Another sheet (a reward, the look picker) is open: ask on a later visit.
+      if (document.querySelector('.modal-back, .pic-back')) return
+      markKanjiNudged(post.id, top.k)
+      track('share_prompt_shown', { at: 'kanji', kanji: top.k, n: total })
+      setAsk({ url: null })
+      pics.load(id, make).then((b) => {
+        if (gone) return
+        url = URL.createObjectURL(b)
+        setAsk((a) => (a ? { url } : a))
+      }, () => {})
+    }, 1500)
+    return () => {
+      gone = true
+      clearTimeout(t)
+      if (url) URL.revokeObjectURL(url)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [post.id, top?.k, total >= NUDGE_AT])
+
+  if (!top) return null
+  const year = post.season - 1
+  const text = `友だちがえらんだ、わたしの${year}年の漢字は「${top.k}」でした（${total}人）。あなたなら何の字にする？`
+  const link = (via: string) => shareUrl(post.id, via, 'kanji')
   const prepare = () => pics.prepare(id, make)
   const send = (via: string, url: string) => {
     track('kanji_shared', { via, kanji: top.k })
     openOut(url)
+  }
+  const story = () => {
+    track('kanji_shared', { via: 'instagram', kanji: top.k })
+    pics.share('kanji', id, make, { via: 'instagram', file: `akeomepost-${post.id}-kanji.png`, link: link('instagram') })
+  }
+  const fromAsk = (via: string) => {
+    track('share_prompt_clicked', { at: 'kanji', via })
+    setAsk(null)
   }
   return (
     <div className="kanji-send">
@@ -174,10 +213,7 @@ function KanjiSend({ post }: { post: Props['post'] }) {
           onPointerEnter={prepare}
           onTouchStart={prepare}
           disabled={pics.busy === 'kanji'}
-          onClick={() => {
-            track('kanji_shared', { via: 'instagram', kanji: top.k })
-            pics.share('kanji', id, make, { via: 'instagram', file: `akeomepost-${post.id}-kanji.png`, link: link('instagram') })
-          }}
+          onClick={story}
         >
           <span className="sh-ic">{ShareIcon.instagram}</span>
           {pics.busy === 'kanji' ? 'つくっています…' : 'ストーリー'}
@@ -189,6 +225,23 @@ function KanjiSend({ post }: { post: Props['post'] }) {
           X
         </button>
       </div>
+      {ask && (
+        <Sheet title="一字が、決まってきたよ" onClose={() => setAsk(null)}>
+          <p className="muted nudge-why">
+            友だちがえらんだのは「<b>{top.k}</b>」（{total}人）。ストーリーに出すと、見た人もあなたの一字をえらべます。
+          </p>
+          <div className="nudge-pic">{ask.url ? <img src={ask.url} alt={`わたしの${year}年の一字「${top.k}」`} /> : <span>つくっています…</span>}</div>
+          <button type="button" className="btn btn-ig nudge-main" onClick={() => { fromAsk('instagram'); story() }}>
+            <span className="sh-ic">{ShareIcon.instagram}</span>ストーリーに投稿する
+          </button>
+          <button type="button" className="btn btn-green nudge-main" onClick={() => { fromAsk('line'); send('line', lineHref(text, link('line'))) }}>
+            <span className="sh-ic">{ShareIcon.line}</span>LINEで見せる
+          </button>
+          <button type="button" className="btn-link reward-later" onClick={() => setAsk(null)}>
+            あとで
+          </button>
+        </Sheet>
+      )}
       {pics.shown && <PicViewer shown={pics.shown} post={post} onClose={pics.close} />}
     </div>
   )

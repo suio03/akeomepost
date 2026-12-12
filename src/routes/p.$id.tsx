@@ -170,6 +170,7 @@ function PostPage() {
     markRewardSeen(post.id, top.at)
     if (post.theme === top.id) return
     track('reward_shown', { theme: top.id })
+    track('share_prompt_shown', { at: 'reward', n: top.at })
     setModal({ kind: 'reward', id: top.id })
   }, [post?.id, post?.isOwner, post?.theme, held, modal])
 
@@ -658,6 +659,25 @@ function PostPage() {
             <button type="button" className="btn btn-red" style={{ width: '100%' }} onClick={() => wear(r.id, 'reward')}>
               「{r.label}」に着せかえる
             </button>
+            <div className="reward-tell">
+              <p>{r.at}通とどいたこと、ストーリーでも知らせよう。見た人も年賀状を書けます。</p>
+              <button
+                type="button"
+                className="btn btn-ig"
+                style={{ width: '100%' }}
+                onPointerEnter={() => pic.prepare('invite')}
+                onTouchStart={() => pic.prepare('invite')}
+                disabled={pic.busy === 'invite'}
+                onClick={() => {
+                  track('share_prompt_clicked', { at: 'reward', via: 'instagram', n: r.at })
+                  track('link_shared', { from: 'reward', via: 'instagram', letters: lettersStep(count) })
+                  pic.share('invite', 'instagram', 'owner')
+                }}
+              >
+                <span className="sh-ic">{ShareIcon.instagram}</span>
+                {pic.busy === 'invite' ? 'つくっています…' : 'ストーリーに投稿する'}
+              </button>
+            </div>
             <button type="button" className="btn-link reward-later" onClick={() => setModal(null)}>
               あとで
             </button>
@@ -1224,6 +1244,15 @@ function GiftReceive({
  * A thank-you for posting a letter: this year's おみくじ, drawn once per browser. Before the draw it is one row, so the
  * invitation to make a post stays on the first screen; the result can be sent on with the link to this post.
  */
+/** Said once, right after the draw, above the share buttons. */
+const KUJI_NUDGE: Record<string, string> = {
+  daikichi: '大吉！ストーリーで自慢しよう',
+  chukichi: 'ストーリーでおすそわけしよう',
+  shokichi: 'ストーリーでおすそわけしよう',
+  kichi: 'ストーリーでおすそわけしよう',
+  suekichi: '末吉は上り調子。見せちゃおう',
+}
+
 function KujiCard({ post }: { post: Post }) {
   const [kuji, setKuji] = useState<Kuji | null>(null)
   const [fresh, setFresh] = useState(false)
@@ -1243,6 +1272,7 @@ function KujiCard({ post }: { post: Post }) {
           onClick={() => {
             const k = drawKuji(post.season)
             track('kuji_drawn', { rank: kujiText(k).key })
+            track('share_prompt_shown', { at: 'kuji', rank: kujiText(k).key })
             setFresh(true)
             setKuji(k)
           }}
@@ -1254,6 +1284,8 @@ function KujiCard({ post }: { post: Post }) {
   }
   const t = kujiText(kuji)
   const owner = ownerName(post.name)
+  /** Just drawn: the moment to ask. Clicks then also count as answers to the ask. */
+  const asked = (via: string) => fresh && track('share_prompt_clicked', { at: 'kuji', via, rank: t.key })
   const text = `${post.season}年のおみくじは「${t.rank}」でした🎍 ${owner ? `${owner}の` : ''}あけおめポストに年賀状を書くと引けるよ`
   // The story picture names no one; the copied link (for the Link sticker) leads to the post it was drawn on.
   const picId = `kuji:${post.season}:${post.theme}:${kuji.rank}:${kuji.word}:${kuji.item}`
@@ -1264,32 +1296,34 @@ function KujiCard({ post }: { post: Post }) {
       <p className="kuji-rank">{t.rank}</p>
       <p className="kuji-word">{t.word}</p>
       <p className="kuji-item">ラッキーアイテム<b>{t.item}</b></p>
-      <div className="kuji-send">
+      {fresh && <p className="kuji-nudge">{KUJI_NUDGE[t.key]}</p>}
+      <div className={`kuji-send${fresh ? ' asked' : ''}`}>
         <button
           type="button"
           className="btn btn-green btn-small"
-          onClick={() => { track('kuji_shared', { via: 'line', rank: t.key }); openOut(lineHref(text, shareUrl(post.id, 'line', 'kuji'))) }}
+          onClick={() => { asked('line'); track('kuji_shared', { via: 'line', rank: t.key }); openOut(lineHref(text, shareUrl(post.id, 'line', 'kuji'))) }}
         >
           <span className="sh-ic">{ShareIcon.line}</span>結果をLINEで送る
         </button>
         <button
           type="button"
-          className="btn btn-ig btn-small"
+          className={`btn btn-ig${fresh ? '' : ' btn-small'}`}
           onPointerEnter={() => pics.prepare(picId, makePic)}
           onTouchStart={() => pics.prepare(picId, makePic)}
           disabled={pics.busy === 'kuji'}
           onClick={() => {
+            asked('instagram')
             track('kuji_shared', { via: 'instagram', rank: t.key })
             pics.share('kuji', picId, makePic, { via: 'instagram', file: `akeomepost-kuji-${post.season}.png`, link: shareUrl(post.id, 'instagram', 'kuji') })
           }}
         >
           <span className="sh-ic">{ShareIcon.instagram}</span>
-          {pics.busy === 'kuji' ? 'つくっています…' : 'ストーリーに'}
+          {pics.busy === 'kuji' ? 'つくっています…' : fresh ? 'ストーリーに投稿' : 'ストーリーに'}
         </button>
         <button
           type="button"
           className="btn btn-ghost btn-small"
-          onClick={() => { track('kuji_shared', { via: 'x', rank: t.key }); openOut(xHref(text, shareUrl(post.id, 'x', 'kuji'))) }}
+          onClick={() => { asked('x'); track('kuji_shared', { via: 'x', rank: t.key }); openOut(xHref(text, shareUrl(post.id, 'x', 'kuji'))) }}
         >
           Xに書く
         </button>
