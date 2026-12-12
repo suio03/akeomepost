@@ -14,6 +14,9 @@ type Letter = {
   reply_post: string | null; image: string | null
 }
 
+type QaRow = { id: number; parent_id: number | null; name: string | null; body: string; owner: number; created_at: number }
+const qaItem = (r: QaRow) => ({ id: r.id, parent: r.parent_id, name: r.name, body: r.body, owner: r.owner === 1, at: r.created_at })
+
 /** The part of a picture's R2 key that changes with each upload, so its URL can be cached for good. */
 const imageVersion = (key: string | null) => (key ? key.slice(key.lastIndexOf('-') + 1) : null)
 
@@ -67,6 +70,40 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     if (!raw) try { body = (await req.json()) as Record<string, unknown> } catch { body = {} }
   }
 
+
+  // GET /api/qa — 質問・アイデア: the newest questions, each with its replies, oldest reply first.
+  if (path === '/qa' && req.method === 'GET') {
+    const { results } = await env.DB.prepare(
+      `WITH q AS (SELECT id FROM questions WHERE hidden = 0 AND parent_id IS NULL ORDER BY created_at DESC LIMIT ?)
+       SELECT id, parent_id, name, body, owner, created_at FROM questions
+       WHERE hidden = 0 AND (id IN (SELECT id FROM q) OR parent_id IN (SELECT id FROM q))`,
+    ).bind(LIMITS.qaThreads).all<QaRow>()
+    const total = await env.DB.prepare('SELECT COUNT(*) n FROM questions WHERE hidden = 0').first<{ n: number }>()
+    return json({ items: results.map(qaItem), total: total?.n ?? 0 })
+  }
+
+  // POST /api/qa — ask a question, or reply under one. Everyone can read them, so no links or contact details.
+  if (path === '/qa' && req.method === 'POST') {
+    // A field people never see: bots fill it in, and are told it went through.
+    if (typeof body.website === 'string' && body.website) return json({ item: null })
+    const name = clean(body.name, LIMITS.qaName) || null
+    const text = cleanBody(body.body, LIMITS.qaBody)
+    if (!text) return fail('body_required')
+    if (hasContactOrLink(text) || (name && hasContactOrLink(name))) return fail('no_links')
+    let parent: number | null = null
+    if (body.parent != null) {
+      const row = await env.DB.prepare('SELECT id, parent_id FROM questions WHERE id = ? AND hidden = 0').bind(Number(body.parent)).first<{ id: number; parent_id: number | null }>()
+      if (!row) return fail('not_found', 404)
+      // Replies stay one level deep: answering a reply joins the same question.
+      parent = row.parent_id ?? row.id
+    }
+    const recent = await env.DB.prepare('SELECT COUNT(*) n FROM questions WHERE ip_hash = ? AND created_at > ?').bind(ipHash, dayAgo()).first<{ n: number }>()
+    if ((recent?.n ?? 0) >= LIMITS.qaPerIpPerDay) return fail('limit', 429)
+    const at = Date.now()
+    const row = await env.DB.prepare('INSERT INTO questions (parent_id, name, body, ip_hash, created_at) VALUES (?,?,?,?,?) RETURNING id')
+      .bind(parent, name, text, ipHash, at).first<{ id: number }>()
+    return json({ item: qaItem({ id: row!.id, parent_id: parent, name, body: text, owner: 0, created_at: at }) })
+  }
 
   // POST /api/p — open a new post.
   if (path === '/p' && req.method === 'POST') {

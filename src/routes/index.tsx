@@ -2,6 +2,7 @@ import { Link, createFileRoute } from '@tanstack/react-router'
 import { CreateForm } from '../components/CreateForm'
 import { Sea, Twinkle, seo } from '../components/Chrome'
 import { Hagaki } from '../components/Hagaki'
+import { Questions } from '../components/Questions'
 import { Sticker } from '../components/Sticker'
 import { track } from '../lib/client'
 
@@ -357,7 +358,10 @@ function Home() {
             <p>{f.a}</p>
           </details>
         ))}
+        <p className="faq-more">ここにない質問は、すぐ下の<a href="#qa">質問・アイデア</a>へどうぞ。運営が返信します。</p>
       </section>
+
+      <Questions />
 
       <section className="wrap">
         <div className="cta-band">

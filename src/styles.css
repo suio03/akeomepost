@@ -296,6 +296,30 @@ section.block { padding: 80px 0 0; }
   font: 900 1.2rem/1 var(--body); color: #fff; background: linear-gradient(#ee7046, var(--shu-2)); box-shadow: 0 3px 0 var(--shu-e); transition: transform 0.2s;
 }
 .faq details[open] summary::after { transform: rotate(45deg); }
+.faq-more { margin: 18px 4px 0; color: var(--muted); font-size: 0.95rem; }
+.faq-more a { color: var(--shu-2); font-weight: 700; }
+
+/* 質問・アイデア: questions and answers on the home page. */
+.qa-count { margin-left: 10px; font-size: 0.7em; color: var(--muted); }
+.qa-form { background: var(--paper); border: 2px solid var(--line); border-radius: 20px; padding: 20px 20px 18px; box-shadow: 0 6px 0 #eadfca; }
+.qa-form.is-reply { padding: 16px; box-shadow: none; margin-top: 6px; }
+.qa-form .field { margin-bottom: 12px; }
+.qa-form textarea.input { min-height: 96px; }
+.qa-form.is-reply textarea.input { min-height: 80px; }
+.qa-note { margin: 0 0 12px; font-size: 0.85rem; color: var(--muted); }
+.qa-actions { display: flex; align-items: center; gap: 18px; }
+.qa-trap { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.qa-empty { text-align: center; color: var(--muted); margin: 28px 0 0; }
+.qa-list, .qa-replies { list-style: none; margin: 0; padding: 0; }
+.qa-list { margin-top: 28px; border-top: 2px solid var(--line); }
+.qa-thread { padding: 20px 0; border-bottom: 2px solid var(--line); }
+.qa-replies { margin: 12px 0 0 6px; padding-left: 18px; border-left: 3px solid var(--line); }
+.qa-replies > li + li { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line); }
+.qa-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 0 0 4px; font-size: 0.9rem; color: var(--muted); }
+.qa-meta b { color: var(--ink); }
+.qa-badge { padding: 1px 8px; border-radius: 999px; background: var(--shu); color: #fff; font-size: 0.75rem; font-weight: 700; }
+.qa-body { margin: 0 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.75; }
+.qa-reply { font-size: 0.88rem; }
 .faq details p { margin: 0; padding: 0 20px 18px; color: #474b59; }
 .cta-band {
   margin-top: 96px; text-align: center; color: #fff; border-radius: 32px; padding: 56px 24px 60px; position: relative; overflow: visible;

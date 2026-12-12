@@ -172,6 +172,12 @@ export const LIMITS = {
   imageEdge: 2560,
   imagesPerIpPerHour: 10,
   imagesPerIpPerDay: 30,
+  /** 質問・アイデア on the home page. */
+  qaName: 20,
+  qaBody: 600,
+  qaPerIpPerDay: 10,
+  /** Questions shown, newest first, each with all its replies. */
+  qaThreads: 60,
 }
 
 /** Why an owner reports a letter. */

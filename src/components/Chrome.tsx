@@ -49,6 +49,7 @@ export function Header() {
         <nav className="nav">
           <a href="/#how" className="hide-sm">つかい方</a>
           <a href="/#faq" className="hide-sm">よくある質問</a>
+          <a href="/#qa">質問箱</a>
           <Link to="/my">マイポスト</Link>
         </nav>
       </div>
@@ -80,6 +81,7 @@ export function Footer() {
         <nav>
           <Link to="/my">マイポスト</Link>
           <Link to="/code">コードで開く</Link>
+          <a href="/#qa">質問・アイデア</a>
           <Link to="/privacy">プライバシー</Link>
           <Link to="/terms">利用規約</Link>
           <a href="mailto:contact@akeomepost.com">お問い合わせ</a>
