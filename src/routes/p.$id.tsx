@@ -10,7 +10,7 @@ import { YearCards } from '../components/YearCards'
 import { type Kuji, drawKuji, kujiOf, kujiText } from '../lib/kuji'
 import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, useSharePic, xHref, lettersStep } from '../components/Share'
 import {
-  ApiError, ERRORS, markRewardSeen, markSeen, rewardSeen, seenOf, IN_APP_NAME, api, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
+  ApiError, ERRORS, markRewardSeen, markSeen, rewardSeen, seenOf, IN_APP_NAME, api, draftCameBack, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
   ownerUrl, postUrl, rememberOwned, savePictures, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, type InApp,
 } from '../lib/client'
 import { GREETS, LIMITS, REPORT_REASONS, REWARD_THEMES, THEMES, TONES, STICKERS, STICKER_ART, etoOf, faceOf, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
@@ -1486,7 +1486,7 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
   const [again, setAgain] = useState(0)
   const [error, setError] = useState('')
   useEffect(() => () => { if (pick?.kind === 'new') URL.revokeObjectURL(pick.url) }, [pick])
-  useEffect(() => { if (kept) track('draft_restored') }, [kept])
+  useEffect(() => { if (draftCameBack(post.id, kept)) track('draft_restored') }, [post.id, kept])
   const open = useRef(true)
   const posted = useRef(false)
   useEffect(() => { open.current = true; return () => { open.current = false } }, [])

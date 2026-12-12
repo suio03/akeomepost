@@ -88,6 +88,18 @@ export function saveDraft(id: string, d: Omit<Draft, 'at'>) {
   // Keep the newest few: drafts for posts never returned to shouldn't pile up.
   write('ap_drafts', Object.fromEntries(Object.entries(all).sort((x, y) => y[1].at - x[1].at).slice(0, 20)))
 }
+/** When this page was loaded, and the posts whose draft it has already counted as brought back. */
+const LOADED = Date.now()
+const restored = new Set<string>()
+/**
+ * True once per page load, for a draft left by an earlier one: the page was closed or reloaded and the words came back.
+ * Closing the letter form and opening it again on the same page is not that.
+ */
+export function draftCameBack(id: string, d: Draft | null) {
+  if (!d || d.at >= LOADED || restored.has(id)) return false
+  restored.add(id)
+  return true
+}
 export function forgetDraft(id: string) {
   const all = read<Record<string, Draft>>('ap_drafts', {})
   if (!(id in all)) return
