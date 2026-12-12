@@ -16,11 +16,10 @@ export const Route = createRootRoute({
     ],
     scripts: [
       {
-        // Recount (recount.tools); data-mirror also sends every event to Plausible (actone.app) until it is retired.
+        // Recount (recount.tools)
         src: 'https://recount.tools/js/script.js',
         defer: true,
         'data-domain': 'akeomepost.com',
-        'data-mirror': 'https://actone.app/api/event',
       },
       {
         children:
