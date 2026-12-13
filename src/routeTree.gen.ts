@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CodeRouteImport } from './routes/code'
 import { Route as MyRouteImport } from './routes/my'
+import { Route as NengajoTemplateRouteImport } from './routes/nengajo-template'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SendRouteImport } from './routes/send'
@@ -32,6 +33,11 @@ const CodeRoute = CodeRouteImport.update({
 const MyRoute = MyRouteImport.update({
   id: '/my',
   path: '/my',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NengajoTemplateRoute = NengajoTemplateRouteImport.update({
+  id: '/nengajo-template',
+  path: '/nengajo-template',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrivacyRoute = PrivacyRouteImport.update({
@@ -69,6 +75,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/code': typeof CodeRoute
   '/my': typeof MyRoute
+  '/nengajo-template': typeof NengajoTemplateRoute
   '/privacy': typeof PrivacyRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/send': typeof SendRoute
@@ -80,6 +87,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/code': typeof CodeRoute
   '/my': typeof MyRoute
+  '/nengajo-template': typeof NengajoTemplateRoute
   '/privacy': typeof PrivacyRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/send': typeof SendRoute
@@ -92,6 +100,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/code': typeof CodeRoute
   '/my': typeof MyRoute
+  '/nengajo-template': typeof NengajoTemplateRoute
   '/privacy': typeof PrivacyRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/send': typeof SendRoute
@@ -105,6 +114,7 @@ export interface FileRouteTypes {
     | '/'
     | '/code'
     | '/my'
+    | '/nengajo-template'
     | '/privacy'
     | '/robots.txt'
     | '/send'
@@ -116,6 +126,7 @@ export interface FileRouteTypes {
     | '/'
     | '/code'
     | '/my'
+    | '/nengajo-template'
     | '/privacy'
     | '/robots.txt'
     | '/send'
@@ -127,6 +138,7 @@ export interface FileRouteTypes {
     | '/'
     | '/code'
     | '/my'
+    | '/nengajo-template'
     | '/privacy'
     | '/robots.txt'
     | '/send'
@@ -139,6 +151,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CodeRoute: typeof CodeRoute
   MyRoute: typeof MyRoute
+  NengajoTemplateRoute: typeof NengajoTemplateRoute
   PrivacyRoute: typeof PrivacyRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SendRoute: typeof SendRoute
@@ -168,6 +181,13 @@ declare module '@tanstack/react-router' {
       path: '/my'
       fullPath: '/my'
       preLoaderRoute: typeof MyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/nengajo-template': {
+      id: '/nengajo-template'
+      path: '/nengajo-template'
+      fullPath: '/nengajo-template'
+      preLoaderRoute: typeof NengajoTemplateRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/privacy': {
@@ -219,6 +239,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CodeRoute: CodeRoute,
   MyRoute: MyRoute,
+  NengajoTemplateRoute: NengajoTemplateRoute,
   PrivacyRoute: PrivacyRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SendRoute: SendRoute,

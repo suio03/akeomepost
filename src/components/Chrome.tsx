@@ -81,6 +81,7 @@ export function Footer() {
         <nav>
           <Link to="/my">マイポスト</Link>
           <Link to="/code">コードで開く</Link>
+          <Link to="/nengajo-template">年賀状テンプレート</Link>
           <a href="/#qa">質問・アイデア</a>
           <Link to="/privacy">プライバシー</Link>
           <Link to="/terms">利用規約</Link>

@@ -1264,3 +1264,35 @@ a.gift-entry { text-decoration: none; }
   .album-cover { break-after: avoid; }
   @page { margin: 14mm; }
 }
+
+/* ---------- 年賀状テンプレート (/nengajo-template) ---------- */
+.tpl-hero h1 { font-size: clamp(1.7rem, 4.2vw, 2.8rem); }
+.tpl-nw { white-space: nowrap; }
+.tpl-lead { max-width: 600px; margin: 0 auto !important; font-weight: 500 !important; line-height: 1.75; text-align: left; }
+.tpl-card { margin: -70px auto 0; z-index: 3; }
+.tpl-maker { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 26px; align-items: start; }
+.tpl-preview { position: sticky; top: 16px; }
+.tpl-preview .cf { box-shadow: 0 10px 24px rgba(31, 36, 51, 0.22); border-radius: 8px; }
+.tpl-preview .hint { text-align: center; margin: 10px 0 0; }
+.tpl-opts .field { margin-bottom: 18px; }
+.tpl-opts .field > b { display: block; margin-bottom: 8px; }
+.tpl-stickers { grid-template-columns: repeat(6, 1fr); margin-bottom: 0; }
+.tpl-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 22px; }
+.tpl-shown { margin-top: 18px; text-align: center; }
+.tpl-shown img { width: min(100%, 320px); height: auto; border-radius: 6px; box-shadow: 0 8px 20px rgba(31, 36, 51, 0.25); }
+.tpl-steps { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
+.tpl-steps li { counter-increment: s; background: var(--paper); border-radius: 18px; padding: 16px 20px 16px 64px; position: relative; color: #474b59; }
+.tpl-steps li::before { content: counter(s); position: absolute; left: 18px; top: 14px; width: 32px; height: 32px; border-radius: 50%; background: var(--shu); color: #fff; font-weight: 900; display: grid; place-items: center; }
+.tpl-steps b { display: block; color: var(--ink); margin-bottom: 2px; }
+.tpl-print { display: none; }
+@media (max-width: 640px) {
+  .tpl-card { margin-top: -56px; padding: 18px; }
+  .tpl-maker { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .tpl-preview { position: static; width: min(44vw, 190px); margin: 0 auto; }
+  .tpl-stickers { margin: 0 -18px; }
+  .tpl-actions { grid-template-columns: 1fr; }
+}
+@media print {
+  .tpl-print { display: block; position: fixed; inset: 0; }
+  .tpl-print img { width: 100mm; height: 148mm; display: block; }
+}

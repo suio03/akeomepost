@@ -358,6 +358,7 @@ function Home() {
             <p>{f.a}</p>
           </details>
         ))}
+        <p className="faq-more">紙の年賀状やLINE用の画像がほしいときは、<Link to="/nengajo-template">年賀状テンプレート（無料・登録不要）</Link>で絵柄面を作って、ダウンロード・印刷できます。</p>
         <p className="faq-more">ここにない質問は、すぐ下の<a href="#qa">質問・アイデア</a>へどうぞ。運営が返信します。</p>
       </section>
 
