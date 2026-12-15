@@ -1,5 +1,6 @@
 import { HeadContent, Link, Scripts, createRootRoute } from '@tanstack/react-router'
 import { Footer, Header } from '../components/Chrome'
+import { Diagnostics } from '../components/Diagnostics'
 import appCss from '../styles.css?url'
 
 export const Route = createRootRoute({
@@ -48,6 +49,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <Header />
         <main>{children}</main>
         <Footer />
+        <Diagnostics />
         <Scripts />
       </body>
     </html>

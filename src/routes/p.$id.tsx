@@ -1545,6 +1545,13 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
   const fromEl = useRef<HTMLInputElement>(null)
   useEffect(() => () => { if (pick?.kind === 'new') URL.revokeObjectURL(pick.url) }, [pick])
   useEffect(() => { if (draftCameBack(post.id, kept)) track('draft_restored') }, [post.id, kept])
+  // Where the form loses people: opened, 投函 tapped, the send reached, a send that takes long, closed without posting.
+  const typed = useRef(false)
+  typed.current = !!body.trim()
+  useEffect(() => {
+    track('letter_form_opened', { draft: kept ? 1 : 0, rewrite: mine ? 1 : 0 })
+    return () => { if (!posted.current) track('letter_form_closed', { typed: typed.current ? 1 : 0 }) }
+  }, [])
   const open = useRef(true)
   const posted = useRef(false)
   useEffect(() => { open.current = true; return () => { open.current = false } }, [])
@@ -1570,6 +1577,8 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
     setBusy(true)
     setError('')
     setAgain(0)
+    track('letter_submit', { image: pick?.kind === 'new' ? 1 : 0 })
+    const slow = window.setTimeout(() => track('letter_slow', { online: navigator.onLine ? 1 : 0 }), 10_000)
     let saved = false
     let tries = 0
     const wait = (n: number) => { tries = n; setAgain(n) }
@@ -1605,6 +1614,8 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
       )
       setBusy(false)
       setAgain(0)
+    } finally {
+      window.clearTimeout(slow)
     }
   }
   const owner = ownerName(post.name)
@@ -1729,7 +1740,7 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
         </div>
         <div className="wm-foot">
           {busy && again > 0 && <p className="wm-wait" role="status">つながりにくくなっています。このまま待つと、自動で送り直します。書いた内容は消えません。</p>}
-          <button className="btn btn-red" style={{ width: '100%' }} disabled={busy}>
+          <button className="btn btn-red" style={{ width: '100%' }} disabled={busy} onClick={() => track('letter_send_tapped')}>
             {busy
               ? again ? `もう一度送っています…（${again}回目）` : pick?.kind === 'new' ? '画像といっしょに投函しています…' : '投函しています…'
               : mine ? 'この内容で書き直す' : '投函する'}
