@@ -49,7 +49,10 @@ export function Header() {
         <nav className="nav">
           <a href="/#how" className="hide-sm">つかい方</a>
           <a href="/#faq" className="hide-sm">よくある質問</a>
-          <a href="/#qa">質問箱</a>
+          <Link to="/nengajo-template">
+            <span className="hide-sm">年賀状</span>テンプレ<span className="hide-sm">ート</span>
+          </Link>
+          <a href="/#qa" className="hide-xs">質問箱</a>
           <Link to="/my">マイポスト</Link>
         </nav>
       </div>
