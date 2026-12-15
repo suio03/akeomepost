@@ -116,6 +116,14 @@ export function markRewardSeen(id: string, at: number) {
   write('ap_rewards', all)
 }
 
+/** The kinds of group chat (family, best friends, club…) this browser already sent the post's link to, per post. */
+export const groupsSent = (id: string) => read<Record<string, string[]>>('ap_groups', {})[id] ?? []
+export function markGroupSent(id: string, g: string) {
+  const all = read<Record<string, string[]>>('ap_groups', {})
+  all[id] = [...new Set([...(all[id] ?? []), g])]
+  write('ap_groups', all)
+}
+
 /** The characters this browser already asked the owner to share, per post: one ask for each character that comes out on top. */
 export const kanjiNudged = (id: string) => read<Record<string, string[]>>('ap_kanji_nudge', {})[id] ?? []
 export function markKanjiNudged(id: string, k: string) {

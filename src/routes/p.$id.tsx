@@ -11,7 +11,7 @@ import { type Kuji, drawKuji, kujiOf, kujiText } from '../lib/kuji'
 import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, usePics, useSharePic, xHref, lettersStep } from '../components/Share'
 import {
   ApiError, ERRORS, markRewardSeen, markSeen, rewardSeen, seenOf, IN_APP_NAME, api, draftCameBack, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
-  ownerUrl, postUrl, rememberOwned, savePictures, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, type InApp,
+  ownerUrl, postUrl, rememberOwned, savePictures, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, groupsSent, markGroupSent, type InApp,
 } from '../lib/client'
 import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, REWARD_THEMES, THEMES, TONES, STICKERS, STICKER_ART, etoOf, faceOf, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
 import { prepareImage, type Prepared } from '../lib/compressImage'
@@ -110,6 +110,9 @@ function PostPage() {
   // A letter started here and never posted: the write button offers to go on with it.
   const [hasDraft, setHasDraft] = useState(false)
   useEffect(() => setHasDraft(!!draftOf(id)), [id, modal])
+  // Kinds of group chat the owner already sent the link to from this browser (GroupPicks).
+  const [sentGroups, setSentGroups] = useState<string[]>([])
+  useEffect(() => setSentGroups(groupsSent(id)), [id])
 
   const flash = useCallback((t: string) => {
     setToast(t)
@@ -226,6 +229,8 @@ function PostPage() {
   const count = post.letters.length
   const unopened = post.letters.filter((l) => !l.opened)
   const withPics = post.letters.filter((l) => l.hasImage).length
+  // Named kinds of group chat for the owner to send to: on the first screen, and again once 3 letters show it works.
+  const groupsOpen = (count === 0 || count >= 3) && sentGroups.length < GROUPS.length
   const canWrite = !post.isOwner && !post.myLetter && !post.closed && count < LIMITS.lettersPerPost
   // A friend who wrote but hasn't told the owner about a post of their own: the bar asks them to make one.
   const needsOwn = !post.isOwner && !!post.myLetter && !post.myLetter.replyPost && !(search.from && search.from !== post.id && ownerKey(search.from))
@@ -438,7 +443,8 @@ function PostPage() {
 
         {post.isOwner && !unlocked && (
           <div className="send-card">
-            <SendGoal count={count} theme={post.theme} onLook={() => setModal({ kind: 'look' })} />
+            <SendGoal count={count} theme={post.theme} onLook={() => setModal({ kind: 'look' })} groups={groupsOpen} />
+            {groupsOpen && <GroupPicks post={post} sent={sentGroups} onSent={setSentGroups} />}
             <SharePanel post={post} who="owner" flash={flash} pic={pic} group />
           </div>
         )}
@@ -720,30 +726,79 @@ function OwnerBar({ onLine, onMore }: { onLine: () => void; onMore: () => void }
   )
 }
 
+/**
+ * Kinds of group chat, named so the owner thinks of each one ("I have a family group too") instead of a vague "share".
+ * Family gets its own words; the others get the usual invite. `utm_campaign` tells the visits of each kind apart.
+ */
+const GROUPS = [
+  { id: 'family', label: '家族' },
+  { id: 'best', label: '親友' },
+  { id: 'club', label: '部活・サークル' },
+  { id: 'class', label: 'クラス・ゼミ' },
+  { id: 'work', label: '職場・バイト' },
+  { id: 'local', label: '地元の友だち' },
+] as const
+
+function GroupPicks({ post, sent, onSent }: { post: Post; sent: string[]; onSent: (g: string[]) => void }) {
+  const letters = lettersStep(post.letters.length)
+  function pick(g: string) {
+    const text = g === 'family'
+      ? '今年はLINEで年賀状を集めています📮 ひとこと書いて投函してくれたら、元旦にまとめて開けます'
+      : inviteText(post)
+    track('group_pick', { group: g, letters, again: sent.includes(g) ? 1 : 0 })
+    track('link_shared', { from: 'group', via: 'line', letters })
+    markGroupSent(post.id, g)
+    onSent([...new Set([...sent, g])])
+    openOut(lineHref(text, `${shareUrl(post.id, 'line', 'owner')}&utm_campaign=g_${g}`))
+  }
+  return (
+    <div className="grp-picks">
+      {GROUPS.map((g) => {
+        const done = sent.includes(g.id)
+        return (
+          <button key={g.id} type="button" className={`grp-pick${done ? ' done' : ''}`} onClick={() => pick(g.id)}>
+            {done && <span aria-hidden="true">✓ </span>}
+            {g.label}
+            {done && <span className="sr-only">（送った）</span>}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 /** Letter counts an owner is sent toward, one after the other. */
 const GOALS = [5, 10, 20, 30, 50, 100]
 
 /** Heading of the owner's send card before New Year: send to group chats first, then how many cards to the next round number. */
-function SendGoal({ count, theme, onLook }: { count: number; theme: string; onLook: () => void }) {
+function SendGoal({ count, theme, onLook, groups }: { count: number; theme: string; onLook: () => void; groups?: boolean }) {
   const goal = GOALS.find((g) => g > count)
   const next = REWARD_THEMES.find((r) => r.at > count)
-  if (!goal) return <h2>リンクを送って、年賀状を集めよう</h2>
+  // Letters are coming in: ask for another group chat by name, and keep the count to the next goal underneath.
+  const more = groups && count > 0
+  if (!goal && !more) return <h2>リンクを送って、年賀状を集めよう</h2>
   return (
     <div className="send-goal">
-      <h2>{count === 0 ? 'まずはグループLINEに送ろう' : <>{goal}通まで あと<b>{goal - count}</b>通</>}</h2>
+      <h2>
+        {more ? 'ほかのグループにも送ってみる？'
+          : count === 0 ? (groups ? 'どのグループに送る？' : 'まずはグループLINEに送ろう')
+          : <>{goal}通まで あと<b>{goal! - count}</b>通</>}
+      </h2>
       <p className="muted-light">
-        {count === 0
-          ? '1人ずつ送るより、グループに貼るほうがたくさん届きます。友だちもグループも、まとめて選べます。'
-          : next && next.at === goal
-            ? `${goal}通とどくと、ポストを「${next.label}」に着せかえられます。`
-            : 'まだ送っていないグループや友だちにも、リンクを送ってみよう。'}
+        {more
+          ? <>もう<b>{count}</b>通 届いています。{goal ? `${goal}通まで あと${goal - count}通。` : ''}まだ送っていないグループはありませんか？</>
+          : count === 0
+            ? '1人ずつ送るより、グループに貼るほうがたくさん届きます。'
+            : next && next.at === goal
+              ? `${goal}通とどくと、ポストを「${next.label}」に着せかえられます。`
+              : 'まだ送っていないグループや友だちにも、リンクを送ってみよう。'}
       </p>
-      {count > 0 && (
+      {count > 0 && goal && (
         <div className="goal-bar" role="img" aria-label={`${goal}通のうち${count}通`}>
           <span style={{ width: `${Math.round((count / goal) * 100)}%` }} />
         </div>
       )}
-      {count > 0 && (
+      {count > 0 && goal && (
         <button type="button" className="reward-steps" onClick={onLook} aria-label="ポストの着せかえを見る">
           {REWARD_THEMES.map((r) => (
             <span key={r.id} className={`reward-step${r === next ? ' next' : ''}${r.at <= count ? ' open' : ''}`}>
