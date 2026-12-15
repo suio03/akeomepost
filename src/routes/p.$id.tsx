@@ -11,7 +11,7 @@ import { type Kuji, drawKuji, kujiOf, kujiText } from '../lib/kuji'
 import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, usePics, useSharePic, xHref, lettersStep } from '../components/Share'
 import {
   ApiError, ERRORS, markRewardSeen, markSeen, rewardSeen, seenOf, IN_APP_NAME, api, draftCameBack, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
-  ownerUrl, postUrl, rememberOwned, savePictures, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, groupsSent, markGroupSent, type InApp,
+  ownerUrl, postUrl, rememberOwned, savePictures, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, groupsSent, markGroupSent, resendDone, markResendDone, type InApp,
 } from '../lib/client'
 import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, REWARD_THEMES, THEMES, TONES, STICKERS, STICKER_ART, etoOf, faceOf, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
 import { prepareImage, type Prepared } from '../lib/compressImage'
@@ -29,6 +29,8 @@ type Letter = {
 type MyLetter = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; opened: boolean; replyPost: string | null; image: string | null }
 type Post = {
   id: string; name: string; theme: string; season: number; closed: boolean; isOwner: boolean
+  /** When the post was made (ms); given to the owner only. */
+  createdAt: number | null
   unlockAt: number; seasonEnd: number; now: number
   letters: Letter[]; myLetter: MyLetter | null
   /** 絵馬 and ことしの一字: see YearCards. */
@@ -86,7 +88,7 @@ function useNarrow() {
   return narrow
 }
 const NO_POST: Post = {
-  id: '', name: '', theme: 'frost', season: 0, closed: false, isOwner: false, unlockAt: 0, seasonEnd: 0, now: 0, letters: [], myLetter: null,
+  id: '', name: '', theme: 'frost', season: 0, closed: false, isOwner: false, createdAt: null, unlockAt: 0, seasonEnd: 0, now: 0, letters: [], myLetter: null,
   wish: null, cheers: 0, cheered: false, kanji: [], myKanji: null, gift: null,
 }
 
@@ -442,6 +444,10 @@ function PostPage() {
         )}
 
         {post.isOwner && !unlocked && (
+          <ResendNotice post={post} />
+        )}
+
+        {post.isOwner && !unlocked && (
           <div className="send-card">
             <SendGoal count={count} theme={post.theme} onLook={() => setModal({ kind: 'look' })} groups={groupsOpen} />
             {groupsOpen && <GroupPicks post={post} sent={sentGroups} onSent={setSentGroups} />}
@@ -763,6 +769,56 @@ function GroupPicks({ post, sent, onSent }: { post: Post; sent: string[]; onSent
           </button>
         )
       })}
+    </div>
+  )
+}
+
+/**
+ * From 2026-12-12 to the fix on 12-15 the 投函 button sat below a phone's screen (0b018f3), and most friends who opened
+ * a post couldn't send. An owner of a post made before the fix is told so once, with a button to send the link again to
+ * the groups it went to: those friends' half-written letters are still kept in their browsers. Shown until 12-25.
+ */
+const RESEND_FIXED = Date.parse('2026-12-15T09:00:00Z')
+const RESEND_UNTIL = Date.parse('2026-12-26T00:00:00+09:00')
+const resendText = (p: Post) => `${p.name}に年賀状を届けてね📮 前は投函できなかった人も、いまは送れます。ひとこと書いて投函してくれたら、元旦にまとめて開けます`
+
+function ResendNotice({ post }: { post: Post }) {
+  const due = !!post.createdAt && post.createdAt < RESEND_FIXED && !post.gift && post.now < RESEND_UNTIL
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (!due || resendDone(post.id)) return
+    setOpen(true)
+    track('resend_shown', { letters: lettersStep(post.letters.length) })
+  }, [due, post.id])
+  if (!open) return null
+  const done = (tapped: boolean) => {
+    markResendDone(post.id)
+    setOpen(false)
+    track(tapped ? 'resend_tapped' : 'resend_closed', { letters: lettersStep(post.letters.length) })
+  }
+  return (
+    <div className="notice resend">
+      <h2>投函できなかった友だちがいるかもしれません</h2>
+      <p>
+        12月12日〜15日、スマホで「投函」ボタンが画面の外に出てしまい、押せないことがありました。いまは直っています。{''}
+        {'書きかけの'}年賀状は友だちのスマホに残っているので、<b>前に送ったグループにもう一度リンクを送ってもらえると</b>、そのまま投函できます。ご迷惑をおかけしました。
+      </p>
+      <div className="row">
+        <button
+          type="button"
+          className="btn btn-green btn-small"
+          onClick={() => {
+            done(true)
+            track('link_shared', { from: 'resend', via: 'line', letters: lettersStep(post.letters.length) })
+            openOut(lineHref(resendText(post), `${shareUrl(post.id, 'line', 'owner')}&utm_campaign=resend`))
+          }}
+        >
+          前のグループにもう一度送る
+        </button>
+        <button type="button" className="btn btn-ghost btn-small" onClick={() => done(false)}>
+          閉じる
+        </button>
+      </div>
     </div>
   )
 }

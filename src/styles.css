@@ -1326,3 +1326,7 @@ a.gift-entry { text-decoration: none; }
 @media (max-width: 360px) {
   .grp-pick { font-size: 0.72rem; }
 }
+.notice.resend { border: 3px solid var(--shu, #d2432d); }
+.notice.resend p { color: var(--muted); font-size: 0.92rem; margin: 0 0 12px; text-align: left; }
+.notice.resend p b { color: var(--ink); }
+.notice.resend .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }

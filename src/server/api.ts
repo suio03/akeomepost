@@ -187,6 +187,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     const cheer = taps.find((t) => t.kind === 'cheer')
     return json({
       id: post.id, name: post.name, theme: post.theme, season: post.season, closed: !!post.closed, isOwner,
+      // For the owner only: when the post was made (the 投函-button notice goes to posts made before the fix).
+      createdAt: isOwner ? post.created_at : null,
       wish: post.wish, cheers: post.wish ? (cheer?.n ?? 0) : 0, cheered: !!post.wish && !!cheer?.mine,
       kanji: kanji.map((t) => ({ k: t.value, n: t.n })), myKanji: kanji.find((t) => t.mine)?.value ?? null,
       unlockAt: unlockAt(post.season), seasonEnd: seasonEnd(post.season), now: Date.now(),

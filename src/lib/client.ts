@@ -116,6 +116,13 @@ export function markRewardSeen(id: string, at: number) {
   write('ap_rewards', all)
 }
 
+/** Posts whose owner already answered the notice about the 投函 button of 2026-12-12〜15 (sent again or closed it). */
+export const resendDone = (id: string) => read<string[]>('ap_resend', []).includes(id)
+export function markResendDone(id: string) {
+  const all = read<string[]>('ap_resend', [])
+  if (!all.includes(id)) write('ap_resend', [...all, id].slice(-50))
+}
+
 /** The kinds of group chat (family, best friends, club…) this browser already sent the post's link to, per post. */
 export const groupsSent = (id: string) => read<Record<string, string[]>>('ap_groups', {})[id] ?? []
 export function markGroupSent(id: string, g: string) {
