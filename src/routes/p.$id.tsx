@@ -1637,6 +1637,27 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
     vv.addEventListener('scroll', fit)
     return () => { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit) }
   }, [])
+  // The page behind must not move while a letter is written: a swipe in the form used to scroll it, and at its
+  // top the in-app browser's pull-to-refresh reloaded the page and closed the form (seen in recordings, 2026-12-15).
+  // Pinning the body keeps it where it was (overflow: hidden alone doesn't hold in every in-app browser).
+  useEffect(() => {
+    const y = window.scrollY
+    const root = document.documentElement
+    const body = document.body
+    const was = { over: root.style.overscrollBehavior, cssText: body.style.cssText }
+    root.style.overscrollBehavior = 'none'
+    body.style.position = 'fixed'
+    body.style.top = `${-y}px`
+    body.style.left = '0'
+    body.style.right = '0'
+    body.style.overflow = 'hidden'
+    body.style.overscrollBehavior = 'none'
+    return () => {
+      root.style.overscrollBehavior = was.over
+      body.style.cssText = was.cssText
+      window.scrollTo({ top: y, behavior: 'instant' })
+    }
+  }, [])
   const pickStamp = () => {
     const on = stamps.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
     on?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' })
