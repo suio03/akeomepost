@@ -41,6 +41,13 @@ const ENGAGE_EVENTS = ['pointerdown', 'keydown', 'scroll', 'touchstart', 'wheel'
 /** An owner's, writer's or gift key in a link or picture address: as good as a password, so never recorded. */
 const SECRET = /([?&#](?:k|w|g)=)[a-z0-9]{16,48}/g
 
+/**
+ * rrweb copies every stylesheet into the page snapshot, and ours list some 490 @font-face rules for the
+ * Japanese fonts (0.5 MB, 250 KB gzipped): more than the server takes in one batch (120 KB), so the snapshot
+ * was refused and a recording had nothing to show. A recording plays with the browser's own fonts instead.
+ */
+const FONT_FACES = /@font-face\s*\{[^}]*\}/g
+
 const newId = () => crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
 
 function cookie(name: string) {
@@ -123,7 +130,7 @@ export function startReplay() {
     const events = buffer
     buffer = []
     const params = new URLSearchParams({ s: SITE_HOST, vid, sid, load, seq: String(seq++) })
-    const json = JSON.stringify(events).replace(SECRET, '$1x')
+    const json = JSON.stringify(events).replace(SECRET, '$1x').replace(FONT_FACES, '')
     // Compression is asynchronous and may not finish while the page unloads, so a small last
     // batch goes out as plain JSON; the server accepts both.
     const body = leaving && json.length < KEEPALIVE_BYTES ? json : await gzip(json)
