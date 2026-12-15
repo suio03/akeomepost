@@ -1539,6 +1539,10 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
   const [busy, setBusy] = useState(false)
   const [again, setAgain] = useState(0)
   const [error, setError] = useState('')
+  // Which blank field stopped 投函: said beside it, since in-app browsers often hide the browser's own bubble.
+  const [missing, setMissing] = useState<'body' | 'from' | null>(null)
+  const bodyEl = useRef<HTMLTextAreaElement>(null)
+  const fromEl = useRef<HTMLInputElement>(null)
   useEffect(() => () => { if (pick?.kind === 'new') URL.revokeObjectURL(pick.url) }, [pick])
   useEffect(() => { if (draftCameBack(post.id, kept)) track('draft_restored') }, [post.id, kept])
   const open = useRef(true)
@@ -1554,6 +1558,15 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
+    const blank = !body.trim() ? 'body' : !from.trim() ? 'from' : null
+    setMissing(blank)
+    if (blank) {
+      track('letter_invalid', { field: blank })
+      const el = blank === 'body' ? bodyEl.current : fromEl.current
+      el?.scrollIntoView({ block: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' })
+      el?.focus({ preventScroll: true })
+      return
+    }
     setBusy(true)
     setError('')
     setAgain(0)
@@ -1620,7 +1633,7 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
   }
   return (
     <ModalFrame onClose={onClose} full backRef={back}>
-      <form onSubmit={submit} className="wm">
+      <form onSubmit={submit} className="wm" noValidate>
         <div className="wm-head">
           <h2>{mine ? '年賀状を書き直す' : owner ? `${owner}への年賀状` : `${post.name}に年賀状を書く`}</h2>
         </div>
@@ -1637,25 +1650,41 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
                 <small>切手を変える</small>
               </button>
             </div>
-            <label className="wm-msg">
+            <label className={`wm-msg${missing === 'body' ? ' wm-missing' : ''}`}>
               <span className="sr-only">メッセージ</span>
               <textarea
+                ref={bodyEl}
                 value={body}
                 maxLength={LIMITS.body}
-                onChange={(e) => setBody(e.target.value)}
+                onChange={(e) => { setBody(e.target.value); if (missing === 'body' && e.target.value.trim()) setMissing(null) }}
+                aria-invalid={missing === 'body' || undefined}
                 placeholder={'あけましておめでとう！\n昨年はありがとう。今年もよろしくね。'}
                 required
               />
             </label>
             <div className="wm-card-foot">
               <span className="wm-nenga" aria-hidden="true">年賀</span>
-              <label className="wm-from">
+              <label className={`wm-from${missing === 'from' ? ' wm-missing' : ''}`}>
                 <span>差出人</span>
-                <input value={from} maxLength={LIMITS.from} onChange={(e) => setFrom(e.target.value)} placeholder="なまえ" required />
+                <input
+                  ref={fromEl}
+                  value={from}
+                  maxLength={LIMITS.from}
+                  onChange={(e) => { setFrom(e.target.value); if (missing === 'from' && e.target.value.trim()) setMissing(null) }}
+                  placeholder="なまえ"
+                  required
+                  aria-invalid={missing === 'from' || undefined}
+                  aria-describedby={missing === 'from' ? 'wm-missing' : undefined}
+                />
                 <span>より</span>
               </label>
             </div>
           </div>
+          {missing && (
+            <p className="error wm-missing-note" id="wm-missing" role="alert">
+              {missing === 'body' ? 'メッセージを書いてください。' : '差出人（はがきの右下）に名前を入れてください。'}
+            </p>
+          )}
           <div className="counter">{body.length}/{LIMITS.body}</div>
           <div className="field">
             <b>切手 <span className="hint">（絵柄にもなります）</span></b>
