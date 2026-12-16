@@ -6,6 +6,7 @@ import { Hagaki } from '../components/Hagaki'
 import { Sticker } from '../components/Sticker'
 import { CardFace } from '../components/CardFace'
 import { CreateForm, SWATCH } from '../components/CreateForm'
+import { Questions } from '../components/Questions'
 import { YearCards } from '../components/YearCards'
 import { type Kuji, drawKuji, kujiOf, kujiText } from '../lib/kuji'
 import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, usePics, useSharePic, xHref, lettersStep } from '../components/Share'
@@ -46,6 +47,7 @@ type Modal =
   | { kind: 'report' }
   | { kind: 'share' }
   | { kind: 'look' }
+  | { kind: 'qa' }
   | { kind: 'reward'; id: string }
   | null
 
@@ -613,6 +615,11 @@ function PostPage() {
         )}
 
         <div className="report-line">
+          {/* Most visitors only ever see a post page, so asking for help has to be possible here, not only at the foot of the home page. */}
+          <button className="btn-link" onClick={() => { track('qa_opened', { from: 'post' }); setModal({ kind: 'qa' }) }}>
+            使い方の質問・アイデア
+          </button>
+          <span aria-hidden="true"> ・ </span>
           {post.isOwner ? (
             <Link to="/my" style={{ color: 'inherit' }}>マイポスト一覧</Link>
           ) : (
@@ -636,6 +643,11 @@ function PostPage() {
         />
       )}
       {modal?.kind === 'report' && <ReportModal post={post} onClose={() => setModal(null)} flash={flash} />}
+      {modal?.kind === 'qa' && (
+        <Sheet title="質問・アイデア" onClose={() => setModal(null)}>
+          <Questions from="post" />
+        </Sheet>
+      )}
       {modal?.kind === 'look' && (
         <Sheet title="ポストの着せかえ" onClose={() => setModal(null)}>
           <p className="muted look-note">いつでも変えられます。友だちにも同じ見た目で届きます。</p>
@@ -1634,6 +1646,7 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
   const mine = post.myLetter
   // What was being written here last time and never arrived comes back first.
   const [kept] = useState(() => draftOf(post.id))
+  const [help, setHelp] = useState(false)
   const [from, setFrom] = useState(kept?.from || (mine?.from ?? lastFrom()))
   const [sticker, setSticker] = useState<string>(
     kept && isSticker(kept.sticker) ? kept.sticker : mine && isSticker(mine.sticker) ? mine.sticker : STICKERS[0],
@@ -1775,7 +1788,9 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
     on?.focus({ preventScroll: true })
   }
   return (
-    <ModalFrame onClose={onClose} full backRef={back}>
+    <>
+    {/* While help is open, Escape closes only that, not the letter. */}
+    <ModalFrame onClose={help ? () => setHelp(false) : onClose} full backRef={back}>
       <form onSubmit={submit} className="wm" noValidate>
         <div className="wm-head">
           <h2>{mine ? '年賀状を書き直す' : owner ? `${owner}への年賀状` : `${post.name}に年賀状を書く`}</h2>
@@ -1869,6 +1884,11 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
           <ImageField pick={pick} setPick={setPick} disabled={busy} />
           {kept && !error && <p className="hint wm-kept">書きかけの内容を戻しました。</p>}
           {error && <p className="error" ref={(el) => el?.scrollIntoView({ block: 'nearest' })}>{error}</p>}
+          <p className="wm-help">
+            <button type="button" className="btn-link" onClick={() => { track('qa_opened', { from: 'letter', error: error ? 1 : 0 }); setHelp(true) }}>
+              うまく投函できないときは、運営に質問する
+            </button>
+          </p>
         </div>
         <div className="wm-foot">
           {busy && again > 0 && <p className="wm-wait" role="status">つながりにくくなっています。このまま待つと、自動で送り直します。書いた内容は消えません。</p>}
@@ -1880,6 +1900,13 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
         </div>
       </form>
     </ModalFrame>
+    {/* Over the letter, not instead of it: what was written stays as it is underneath. */}
+    {help && (
+      <Sheet title="質問・アイデア" onClose={() => setHelp(false)}>
+        <Questions from="letter" />
+      </Sheet>
+    )}
+    </>
   )
 }
 

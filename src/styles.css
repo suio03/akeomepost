@@ -1330,3 +1330,10 @@ a.gift-entry { text-decoration: none; }
 .notice.resend p { color: var(--muted); font-size: 0.92rem; margin: 0 0 12px; text-align: left; }
 .notice.resend p b { color: var(--ink); }
 .notice.resend .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+
+/* 質問・アイデア opened from a post page or the letter form. */
+.qa-lead { margin: 0 0 14px; font-size: 0.9rem; line-height: 1.7; }
+.qa-sheet .qa-form { box-shadow: none; padding: 16px; }
+.qa-sheet .qa-list { margin-top: 20px; }
+.wm-help { margin: 14px 0 0; text-align: center; font-size: 0.85rem; }
+.wm-help .btn-link { color: var(--muted); }

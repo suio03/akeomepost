@@ -28,7 +28,8 @@ function ago(at: number, now: number) {
  * 質問・アイデア: anyone can ask how something works or wish for a feature, and read the answers. Replies are one level
  * deep; the site's own answers carry 運営. Loaded after the page, so the home page itself stays static.
  */
-export function Questions() {
+export function Questions({ from = 'home' }: { from?: 'home' | 'post' | 'letter' }) {
+  const inSheet = from !== 'home'
   const [items, setItems] = useState<Item[] | null>(null)
   const [total, setTotal] = useState(0)
   const [replyTo, setReplyTo] = useState<number | null>(null)
@@ -48,14 +49,9 @@ export function Questions() {
   const threads = (items ?? []).filter((x) => x.parent === null).sort((a, b) => b.at - a.at)
   const replies = (id: number) => (items ?? []).filter((x) => x.parent === id).sort((a, b) => a.at - b.at)
 
-  return (
-    // data-nosnippet: visitors' words never show up as the site's description in search results.
-    <section className="block narrow qa" id="qa" data-nosnippet="">
-      <div className="section-head">
-        <h2>質問・アイデア{total > 0 && <span className="qa-count">{total}</span>}</h2>
-        <p>使い方でわからないことや、ほしい機能があれば気軽にどうぞ。運営が返信します。</p>
-      </div>
-      <QaForm onDone={added} />
+  const body = (
+    <>
+      <QaForm onDone={added} from={from} />
       {items === null ? null : threads.length === 0 ? (
         <p className="qa-empty">まだ質問はありません。最初のひとつをどうぞ。</p>
       ) : (
@@ -72,7 +68,7 @@ export function Questions() {
                   ))}
                   {replyTo === q.id && (
                     <li>
-                      <QaForm parent={q.id} onDone={added} onCancel={() => setReplyTo(null)} />
+                      <QaForm parent={q.id} onDone={added} onCancel={() => setReplyTo(null)} from={from} />
                     </li>
                   )}
                 </ol>
@@ -81,6 +77,25 @@ export function Questions() {
           ))}
         </ol>
       )}
+    </>
+  )
+  // On a post page it opens in a sheet, which carries the title; the answers below show it's a real person replying.
+  if (inSheet) {
+    return (
+      <div className="qa qa-sheet" data-nosnippet="">
+        <p className="muted qa-lead">投函できない、画面が動かないなど、困ったことがあれば書いてください。運営が返信します。返信はここと、トップページの「質問・アイデア」で見られます。</p>
+        {body}
+      </div>
+    )
+  }
+  return (
+    // data-nosnippet: visitors' words never show up as the site's description in search results.
+    <section className="block narrow qa" id="qa" data-nosnippet="">
+      <div className="section-head">
+        <h2>質問・アイデア{total > 0 && <span className="qa-count">{total}</span>}</h2>
+        <p>使い方でわからないことや、ほしい機能があれば気軽にどうぞ。運営が返信します。</p>
+      </div>
+      {body}
     </section>
   )
 }
@@ -99,7 +114,7 @@ function Entry({ it, now, onReply }: { it: Item; now: number; onReply: () => voi
   )
 }
 
-function QaForm({ parent, onDone, onCancel }: { parent?: number; onDone: (it: Item) => void; onCancel?: () => void }) {
+function QaForm({ parent, onDone, onCancel, from }: { parent?: number; onDone: (it: Item) => void; onCancel?: () => void; from: string }) {
   const [name, setName] = useState('')
   const [body, setBody] = useState('')
   const [trap, setTrap] = useState('')
@@ -115,7 +130,7 @@ function QaForm({ parent, onDone, onCancel }: { parent?: number; onDone: (it: It
       const r = await api<{ item: Item | null }>('/qa', { body: { name, body, parent, website: trap } })
       if (r.item) onDone(r.item)
       setBody('')
-      track('qa_posted', { reply: !!parent })
+      track('qa_posted', { reply: !!parent, from })
     } catch (err) {
       setError(ERRORS[err instanceof ApiError ? err.code : ''] ?? '送信できませんでした。時間をおいてもう一度お試しください。')
     } finally {
