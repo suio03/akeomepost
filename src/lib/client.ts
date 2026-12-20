@@ -245,15 +245,9 @@ declare global {
   }
 }
 type Props = Record<string, string | number | boolean>
-let mirror: ((event: string, props?: Props) => void) | undefined
-/** The session recorder (replay.ts) gets every tracked event too, to mark them in the recording. */
-export function mirrorEvents(fn: (event: string, props?: Props) => void) {
-  mirror = fn
-}
 export function track(event: string, props?: Props) {
   try {
     window.plausible?.(event, props ? { props } : undefined)
-    mirror?.(event, props)
   } catch {}
 }
 
