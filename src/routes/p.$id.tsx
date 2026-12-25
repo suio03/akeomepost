@@ -135,22 +135,39 @@ function PostPage() {
   const [peek, setPeek] = useState('')
   const peekNow = useRef('')
   peekNow.current = peek
+  // A load that fails for a passing reason (the connection dropped, a busy server) leaves the post on screen and is tried
+  // again; only a post that isn't there says so. `retrying`: nothing has loaded yet, so the page says it is trying.
+  const [retrying, setRetrying] = useState(false)
+  const latest = useRef(0)
+  const again = useRef({ n: 0, t: 0 })
+  useEffect(() => () => { latest.current++; window.clearTimeout(again.current.t); again.current.n = 0 }, [id, peek])
   const load = useCallback(async () => {
+    const mine = ++latest.current
+    window.clearTimeout(again.current.t)
     const k = ownerKey(id)
     const qs = new URLSearchParams(peek === id ? {} : { w: writerKey() })
     if (k && peek !== id) qs.set('k', k)
     try {
       const p = await api<Post>(`/p/${id}?${qs}`)
-      if (peekNow.current !== peek) return
+      if (peekNow.current !== peek || mine !== latest.current) return
+      again.current.n = 0
+      setRetrying(false)
+      setError('')
       setPost(p)
       setSkew(p.now - Date.now())
       if (p.isOwner && k) rememberOwned(id, k, p.name)
     } catch (e) {
-      if (peekNow.current !== peek) return
+      if (peekNow.current !== peek || mine !== latest.current) return
       if (peek) {
         setPeek('')
         flash(errorText(e))
-      } else setError(errorText(e))
+      } else if (e instanceof ApiError && e.code === 'not_found') setError(errorText(e))
+      else {
+        setRetrying(true)
+        // 2, 4, 8, then every 15 seconds, spread out so that phones waiting for midnight don't all return at once.
+        const sec = Math.min(15, 2 ** ++again.current.n)
+        again.current.t = window.setTimeout(load, sec * 1000 * (0.8 + Math.random() * 0.4))
+      }
     }
   }, [id, peek, flash])
 
@@ -174,15 +191,26 @@ function PostPage() {
     setModal({ kind: 'write' })
   }, [post, sending])
 
-  // Countdown: redraw every 30 s, and reload the moment the post unlocks.
+  // Redraw every 30 s, at the moment the post unlocks (with a reload), and when the page comes back to the front: a phone
+  // stops the timers of a page in the background.
   const unlocked = post ? Date.now() + skew >= post.unlockAt : false
   useEffect(() => {
     if (!post) return
-    const t = window.setInterval(() => {
+    const check = () => {
       tick((n) => n + 1)
       if (!unlocked && Date.now() + skew >= post.unlockAt) load()
-    }, 30_000)
-    return () => window.clearInterval(t)
+    }
+    const t = window.setInterval(check, 30_000)
+    const left = post.unlockAt - (Date.now() + skew)
+    // setTimeout can't wait longer than about 24 days.
+    const at = left > 0 && left < 2 ** 31 ? window.setTimeout(check, left + 20) : 0
+    const back = () => { if (document.visibilityState === 'visible') check() }
+    document.addEventListener('visibilitychange', back)
+    return () => {
+      window.clearInterval(t)
+      window.clearTimeout(at)
+      document.removeEventListener('visibilitychange', back)
+    }
   }, [post, skew, unlocked, load])
 
   // An owner coming back to a post that has passed 5, 10 or 20 letters is told once about the look it opened.
@@ -261,7 +289,20 @@ function PostPage() {
       </div>
     )
   }
-  if (!post) return <div className="cal-page"><div className="loading">ポストを開けています…</div></div>
+  if (!post) {
+    return (
+      <div className="cal-page">
+        <div className="loading">
+          {retrying ? (
+            <>
+              <p>うまくつながりません。<br />自動でもう一度ためしています…</p>
+              <button type="button" className="btn btn-gold btn-small" onClick={load}>いますぐ読みこむ</button>
+            </>
+          ) : 'ポストを開けています…'}
+        </div>
+      </div>
+    )
+  }
 
   const count = post.letters.length
   const unopened = post.letters.filter((l) => !l.opened)
@@ -295,8 +336,10 @@ function PostPage() {
         sleep(reducedMotion() ? 0 : SWING_MS),
       ])
       track('letter_opened')
+      // Opened on this screen at once, whether or not the reload gets through.
+      setPost((p) => p && { ...p, letters: p.letters.map((x) => (x.id === l.id ? { ...x, ...r.letter, opened: true } : x)) })
       setModal({ kind: 'open', letter: r.letter })
-      await load()
+      load()
     } catch (e) {
       flash(errorText(e))
     }
@@ -326,6 +369,12 @@ function PostPage() {
   // A friend about to write on a phone: who is asking up top, days left in a chip; how it works sits under the box.
   const ask = canWrite && !unlocked && daysLeft >= 1
   const empties = Array.from({ length: slots - count })
+  const replies = post.isOwner && (
+    <>
+      <OwnerReplies postId={post.id} letters={post.letters} />
+      {Date.now() < matsuEnd(post.season) && <ReplyAsk post={post} igFirst={igFirst} flash={flash} />}
+    </>
+  )
 
   const letterModals = (
     <>
@@ -550,8 +599,7 @@ function PostPage() {
           </Link>
         )}
 
-        {post.isOwner && <OwnerReplies postId={post.id} letters={post.letters} />}
-        {post.isOwner && Date.now() < matsuEnd(post.season) && <ReplyAsk post={post} igFirst={igFirst} flash={flash} />}
+        {!unlocked && replies}
 
         <Cabinet
           plaque={`${post.season}年 元旦`}
@@ -581,6 +629,9 @@ function PostPage() {
             <EmptySlot key={`e${i}`} plus={canWrite && i === 0} onClick={() => clickLetter(null)} />
           ))}
         </Cabinet>
+
+        {/* From New Year's Day the letters to open come first. */}
+        {unlocked && replies}
 
         {ask && (
           <div className="how">
@@ -1067,7 +1118,24 @@ function SendGoal({ count, theme, onLook, groups, igFirst }: { count: number; th
 }
 
 function Countdown({ target, skew }: { target: number; skew: number }) {
+  const [, tick] = useState(0)
   const ms = Math.max(0, target - (Date.now() + skew))
+  // The last minute counts in seconds.
+  const last = ms <= 60_000
+  useEffect(() => {
+    if (!ms) return
+    const t = window.setTimeout(() => tick((n) => n + 1), last ? ms % 1000 || 1000 : Math.min(ms - 60_000, 30_000))
+    return () => window.clearTimeout(t)
+  })
+  if (last) {
+    const sec = Math.ceil(ms / 1000)
+    return (
+      <div className="countdown" role="timer" aria-label={`元旦まであと${sec}秒`}>
+        <span className="cd-label">元旦まで あと</span>
+        <span className="cd-cell"><b>{sec}</b>秒</span>
+      </div>
+    )
+  }
   const d = Math.floor(ms / 86400_000)
   const h = Math.floor((ms % 86400_000) / 3600_000)
   const m = Math.floor((ms % 3600_000) / 60_000)
