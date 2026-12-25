@@ -14,7 +14,8 @@ import {
   ApiError, ERRORS, markRewardSeen, markSeen, rewardSeen, seenOf, IN_APP_NAME, api, draftCameBack, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
   ownerUrl, postUrl, rememberOwned, savePictures, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, groupsSent, markGroupSent, resendDone, markResendDone, markLinkSent, markSendStep, sendStepDue, type InApp,
 } from '../lib/client'
-import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, REWARD_THEMES, THEMES, TONES, STICKERS, STICKER_ART, etoOf, faceOf, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
+import { PassPay } from '../components/PassPay'
+import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, PASS, REWARD_THEMES, SPECIAL_STAMPS, THEMES, TONES, STICKERS, STICKER_ART, TOP_STICKERS, etoOf, faceOf, foilOf, isSpecialStamp, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
 import { prepareImage, type Prepared } from '../lib/compressImage'
 import { makeArtPic, makeKujiPic } from '../lib/sharePic'
 
@@ -40,6 +41,8 @@ type Post = {
   wish: string | null; cheers: number; cheered: boolean; kanji: { k: string; n: number }[]; myKanji: string | null
   /** 先に出す年賀状: set on a post made for a friend. `waiting`: the friend has not received it yet. `mine`: this visitor is its sender. */
   gift: { waiting: boolean; mine: boolean } | null
+  /** 記念切手: how they are sold here (null: not on sale), and whether this visitor has the season's set. */
+  pay?: 'test' | 'paypal' | null; payClient?: string; payLive?: boolean; pass?: boolean
 }
 type Opened = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; image: string | null }
 type Modal =
@@ -1212,10 +1215,11 @@ function Envelope({
   else if (ready) cls.push('ready')
   if (l.mine) cls.push('mine')
   if (fresh && !open) cls.push('fresh')
+  if (isSpecialStamp(l.sticker)) cls.push('sp')
   const label = `${l.from}さんの年賀状${l.hasImage ? '・絵入り' : ''}${open ? '（開封済み）' : ready ? '（開封できます）' : '（封をしています）'}`
   const tag = l.mine ? 'あなた' : ready && !opening ? '開けて！' : fresh ? '新着' : ''
   return (
-    <button type="button" className={cls.join(' ')} onClick={onClick} aria-label={label}>
+    <button type="button" className={cls.join(' ')} onClick={onClick} aria-label={label} data-sp={foilOf(l.sticker) ?? undefined}>
       <span className="door-in">
         {open && <Sticker s={l.sticker} className="door-stk" decorative />}
       </span>
@@ -1974,6 +1978,17 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
   const [busy, setBusy] = useState(false)
   const [again, setAgain] = useState(0)
   const [error, setError] = useState('')
+  // 記念切手: trying one on is free; the set is offered when the letter is posted with one on it.
+  const [pass, setPass] = useState(!!post.pass)
+  const [offer, setOffer] = useState(false)
+  const [paying, setPaying] = useState(false)
+  const onSale = !!post.pay || pass || isSpecialStamp(sticker)
+  // The ordinary stamp to go back to when the set is turned down.
+  const plain = useRef<string>(isSpecialStamp(sticker) ? STICKERS[0] : sticker)
+  if (!isSpecialStamp(sticker)) plain.current = sticker
+  const [faceOpen, setFaceOpen] = useState(false)
+  // The other stamps: open from the start when the letter already carries one of them.
+  const [moreStamps, setMoreStamps] = useState(() => !isSpecialStamp(sticker) && !TOP_STICKERS.includes(sticker))
   // Which blank field stopped 投函: said beside it, since in-app browsers often hide the browser's own bubble.
   const [missing, setMissing] = useState<'body' | 'from' | null>(null)
   const bodyEl = useRef<HTMLTextAreaElement>(null)
@@ -2009,6 +2024,39 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
       el?.focus({ preventScroll: true })
       return
     }
+    if (isSpecialStamp(sticker) && !pass) {
+      track('pass_offer_shown', { stamp: sticker })
+      setOffer(true)
+      return
+    }
+    void send(sticker)
+  }
+  /** 買って投函する: pay for the set, then post the letter as it is. */
+  async function buy() {
+    setPaying(true)
+    setError('')
+    track('pass_checkout_opened', { mode: post.pay ?? 'none' })
+    try {
+      await api(`/p/${post.id}/pass`, { body: { w: writerKey() } })
+      track('pass_paid', { mode: post.pay ?? 'none', stamp: sticker })
+      setPass(true)
+      setOffer(false)
+      void send(sticker)
+    } catch (err) {
+      track('pass_failed', { code: err instanceof ApiError ? err.code : 'network' })
+      setError(errorText(err))
+      setOffer(false)
+    }
+    setPaying(false)
+  }
+  /** ふつうの切手で投函する: the letter goes with the ordinary stamp chosen before. */
+  function decline() {
+    track('pass_declined', { stamp: sticker })
+    setOffer(false)
+    setSticker(plain.current)
+    void send(plain.current)
+  }
+  async function send(sticker: string) {
     setBusy(true)
     setError('')
     setAgain(0)
@@ -2032,7 +2080,7 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
       rememberWritten(post.id, post.name)
       // A first try can arrive while its answer is lost: the next one then comes back as a rewrite of a letter that is new.
       const updated = !!r.updated && !!mine
-      track(updated ? 'letter_edited' : 'letter_written', { sticker: STICKER_ART[sticker]?.file ?? 'other', greet, tone, design, image: pick ? 1 : 0 })
+      track(updated ? 'letter_edited' : 'letter_written', { sticker: isSpecialStamp(sticker) ? sticker : (STICKER_ART[sticker]?.file ?? 'other'), greet, tone, design, image: pick ? 1 : 0 })
       if (tries) track('letter_retried', { tries })
       onDone(updated)
     } catch (err) {
@@ -2111,11 +2159,11 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
             {LOCK}
             {isUnlocked(post.season) ? 'すぐに届きます' : '元旦まで封をして届きます'}・読めるのは{who}とあなただけ
           </p>
-          <div className="wm-card">
+          <div className="wm-card" data-sp={foilOf(sticker) ?? undefined}>
             <div className="wm-card-top">
               <span className="wm-zip" aria-hidden="true"><i /><i /><i /></span>
               <button type="button" className="wm-stamp" onClick={pickStamp} aria-label={`切手：${STICKER_ART[sticker]?.name ?? sticker}。変える`}>
-                <span className="wm-stamp-frame"><Sticker s={sticker} decorative /></span>
+                <span className="wm-stamp-frame" data-foil={foilOf(sticker) ?? undefined}><Sticker s={sticker} decorative /></span>
                 <small>切手を変える</small>
               </button>
             </div>
@@ -2159,16 +2207,48 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
           <div className="field">
             <b>切手 <span className="hint">（絵柄にもなります）</span></b>
             <div className="sticker-grid" ref={stamps}>
-              {STICKERS.map((s) => (
+              {[...TOP_STICKERS, ...(moreStamps ? STICKERS.filter((s) => !TOP_STICKERS.includes(s)) : [])].map((s) => (
                 <button type="button" key={s} aria-pressed={sticker === s} onClick={() => setSticker(s)} aria-label={`スタンプ：${STICKER_ART[s]?.name ?? s}`}>
                   <Sticker s={s} decorative />
                 </button>
               ))}
             </div>
+            {!moreStamps && (
+              <button type="button" className="btn-link stamps-more" onClick={() => { track('stamps_more_opened'); setMoreStamps(true) }}>
+                ほかの切手を見る（{STICKERS.length - TOP_STICKERS.length}）
+              </button>
+            )}
+            {onSale && (
+              <div className="kinen">
+                <b>記念切手 {pass ? <span className="kinen-tag">購入済み</span> : <span className="kinen-tag">セット ¥{PASS.yen}</span>}</b>
+                <div className="kinen-grid">
+                  {SPECIAL_STAMPS.map((x) => (
+                    <button
+                      type="button" key={x.id} data-foil={x.foil} aria-pressed={sticker === x.id} aria-label={`記念切手：${x.name}`}
+                      onClick={() => { if (sticker !== x.id) track('stamp_special_picked', { stamp: x.id, pass: pass ? 1 : 0 }); setSticker(x.id) }}
+                    >
+                      <Sticker s={x.id} decorative />
+                    </button>
+                  ))}
+                </div>
+                {!pass && (
+                  <p className="hint">
+                    {isSpecialStamp(sticker)
+                      ? 'カードも封筒も、この紙で届きます。'
+                      : '金箔とオーロラの6枚。タップでお試し。'}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
           <div className="field">
-            <b>絵柄 <span className="hint">（開けたときに出る面）</span></b>
-            <div className="face-pick">
+            {/* Closed at first: the stamp already decides the picture, and the form stays short on a phone. */}
+            <button type="button" className="face-row" aria-expanded={faceOpen} onClick={() => { if (!faceOpen) track('face_opened'); setFaceOpen(!faceOpen) }}>
+              {!faceOpen && <CardFace sticker={sticker} greet={greet} tone={tone} design={design} from={from.trim()} year={post.season} />}
+              <span><b>絵柄</b> <span className="hint">（開けたときに出る面）</span></span>
+              <small>{faceOpen ? 'とじる' : '変える'}</small>
+            </button>
+            {faceOpen && <div className="face-pick">
               <CardFace sticker={sticker} greet={greet} tone={tone} design={design} from={from.trim()} year={post.season} />
               <div className="face-opts">
                 <div className="face-greets face-designs" role="group" aria-label="デザイン">
@@ -2191,7 +2271,7 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
                   ))}
                 </div>
               </div>
-            </div>
+            </div>}
           </div>
           <ImageField pick={pick} setPick={setPick} disabled={busy} />
           {kept && !error && <p className="hint wm-kept">書きかけの内容を戻しました。</p>}
@@ -2216,6 +2296,36 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
     {help && (
       <Sheet title="質問・アイデア" onClose={() => setHelp(false)}>
         <Questions from="letter" />
+      </Sheet>
+    )}
+    {offer && (
+      <Sheet title="記念切手セット" onClose={() => { if (!paying) { track('pass_offer_closed'); setOffer(false) } }}>
+        <div className="kinen-offer">
+          {/* What is bought, as it will look in the post: their own envelope in foil between two plain ones. */}
+          <div className="kinen-wall" aria-hidden="true">
+            {[plain.current, sticker, 'ume'].map((s, i) => (
+              <span key={i} className={`door filled c${i + 1}${i === 1 ? ' sp' : ''}`} data-sp={i === 1 ? foilOf(s) ?? undefined : undefined}>
+                <span className="door-leaf">
+                  <span className="leaf-face leaf-front"><Hagaki from={i === 1 ? from.trim() || 'あなた' : 'ともだち'} sticker={s} /></span>
+                </span>
+              </span>
+            ))}
+          </div>
+          <p className="kinen-note">{ownerName(post.name) ?? 'ポスト'}のポストで、あなたの1通がこう光ります</p>
+          <p className="kinen-price">¥{PASS.yen}<small>（税込）</small></p>
+          <p className="kinen-what">金箔とオーロラの切手{SPECIAL_STAMPS.length}枚。この冬に書く年賀状すべてに使えます。</p>
+          {post.pay === 'test' && <p className="hint">テスト中：お金はかかりません。</p>}
+          {post.pay === 'paypal' && post.payClient ? (
+            <PassPay postId={post.id} clientId={post.payClient} live={!!post.payLive} yen={PASS.yen} stamp={sticker} onBusy={setPaying}
+              onPaid={() => { setPass(true); setOffer(false); void send(sticker) }} />
+          ) : (
+            <button type="button" className="btn btn-red" disabled={paying || !post.pay} onClick={buy}>
+              {paying ? 'お支払い中…' : '買って投函する'}
+            </button>
+          )}
+          <button type="button" className="btn btn-ghost" disabled={paying} onClick={decline}>ふつうの切手で投函する</button>
+          <p className="kinen-fine">18歳未満の方は、保護者の同意を得てからご購入ください。お支払い後の返品はできません。<a href="/tokushoho" target="_blank" rel="noopener">特定商取引法に基づく表記</a></p>
+        </div>
       </Sheet>
     )}
     </>
@@ -2393,7 +2503,13 @@ function OpenModal({
     <ModalFrame onClose={onClose} center>
       <p className="modal-kicker">謹賀新年</p>
       <h2>{letter.from}さんから</h2>
-      <CardFace className="letter-face" sticker={letter.sticker} greet={letter.greet} tone={letter.tone} design={letter.design} from={letter.from} year={post.season} />
+      {foilOf(letter.sticker) && (
+        <p className="kinen-note">
+          <span className="kinen-stamp" data-foil={foilOf(letter.sticker)}><Sticker s={letter.sticker} decorative /></span>
+          記念切手で届きました
+        </p>
+      )}
+      <CardFace className={`letter-face${foilOf(letter.sticker) ? ' foiled' : ''}`} sticker={letter.sticker} greet={letter.greet} tone={letter.tone} design={letter.design} from={letter.from} year={post.season} />
       {src && (
         <>
           <a href={src} target="_blank" rel="noopener" className="letter-img-link" aria-label="画像を大きく表示">

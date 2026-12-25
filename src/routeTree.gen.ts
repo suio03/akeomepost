@@ -17,6 +17,7 @@ import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SendRouteImport } from './routes/send'
 import { Route as TermsRouteImport } from './routes/terms'
+import { Route as TokushohoRouteImport } from './routes/tokushoho'
 import { Route as PIdRouteImport } from './routes/p.$id'
 import { Route as PIdAlbumRouteImport } from './routes/p_.$id.album'
 
@@ -60,6 +61,11 @@ const TermsRoute = TermsRouteImport.update({
   path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TokushohoRoute = TokushohoRouteImport.update({
+  id: '/tokushoho',
+  path: '/tokushoho',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PIdRoute = PIdRouteImport.update({
   id: '/p/$id',
   path: '/p/$id',
@@ -80,6 +86,7 @@ export interface FileRoutesByFullPath {
   '/robots.txt': typeof RobotsDottxtRoute
   '/send': typeof SendRoute
   '/terms': typeof TermsRoute
+  '/tokushoho': typeof TokushohoRoute
   '/p/$id': typeof PIdRoute
   '/p/$id/album': typeof PIdAlbumRoute
 }
@@ -92,6 +99,7 @@ export interface FileRoutesByTo {
   '/robots.txt': typeof RobotsDottxtRoute
   '/send': typeof SendRoute
   '/terms': typeof TermsRoute
+  '/tokushoho': typeof TokushohoRoute
   '/p/$id': typeof PIdRoute
   '/p/$id/album': typeof PIdAlbumRoute
 }
@@ -105,6 +113,7 @@ export interface FileRoutesById {
   '/robots.txt': typeof RobotsDottxtRoute
   '/send': typeof SendRoute
   '/terms': typeof TermsRoute
+  '/tokushoho': typeof TokushohoRoute
   '/p/$id': typeof PIdRoute
   '/p_/$id/album': typeof PIdAlbumRoute
 }
@@ -119,6 +128,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/send'
     | '/terms'
+    | '/tokushoho'
     | '/p/$id'
     | '/p/$id/album'
   fileRoutesByTo: FileRoutesByTo
@@ -131,6 +141,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/send'
     | '/terms'
+    | '/tokushoho'
     | '/p/$id'
     | '/p/$id/album'
   id:
@@ -143,6 +154,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/send'
     | '/terms'
+    | '/tokushoho'
     | '/p/$id'
     | '/p_/$id/album'
   fileRoutesById: FileRoutesById
@@ -156,6 +168,7 @@ export interface RootRouteChildren {
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SendRoute: typeof SendRoute
   TermsRoute: typeof TermsRoute
+  TokushohoRoute: typeof TokushohoRoute
   PIdRoute: typeof PIdRoute
   PIdAlbumRoute: typeof PIdAlbumRoute
 }
@@ -218,6 +231,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tokushoho': {
+      id: '/tokushoho'
+      path: '/tokushoho'
+      fullPath: '/tokushoho'
+      preLoaderRoute: typeof TokushohoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/p/$id': {
       id: '/p/$id'
       path: '/p/$id'
@@ -244,6 +264,7 @@ const rootRouteChildren: RootRouteChildren = {
   RobotsDottxtRoute: RobotsDottxtRoute,
   SendRoute: SendRoute,
   TermsRoute: TermsRoute,
+  TokushohoRoute: TokushohoRoute,
   PIdRoute: PIdRoute,
   PIdAlbumRoute: PIdAlbumRoute,
 }

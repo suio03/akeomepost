@@ -88,6 +88,7 @@ export function Footer() {
           <a href="/#qa">質問・アイデア</a>
           <Link to="/privacy">プライバシー</Link>
           <Link to="/terms">利用規約</Link>
+          <Link to="/tokushoho">特定商取引法に基づく表記</Link>
           <a href="mailto:contact@akeomepost.com">お問い合わせ</a>
         </nav>
       </div>

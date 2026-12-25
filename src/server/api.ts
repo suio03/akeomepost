@@ -1,9 +1,15 @@
+import { waitUntil } from 'cloudflare:workers'
 import {
-  IDLE_DAYS, LIMITS, clean, cleanBody, hasContactOrLink, isKanji, isDesign, isGreet, isReportReason, isSticker, isTheme, isTone, isUnlocked, themeNeeds, seasonEnd, seasonFor, unlockAt,
+  IDLE_DAYS, LIMITS, PASS, clean, cleanBody, hasContactOrLink, isKanji, isDesign, isGreet, isReportReason, isSpecialStamp, isSticker, isTheme, isTone, isUnlocked, themeNeeds, seasonEnd, seasonFor, unlockAt,
 } from '../lib/shared'
 import { sniff, stripMetadata } from './image'
+import { createPassOrder, finishPassOrder, paySetup, type PayEnv } from './paypal'
 
-type Env = { DB: D1Database; IP_SALT: string; IMAGES: R2Bucket }
+/**
+ * PAY: how 記念切手 are paid for. Unset: not on sale. 'paypal': through PayPal (src/server/paypal.ts; PAYPAL_ENV says
+ * sandbox or live). 'test': a button that pays nothing, for trying the flow on a developer's machine.
+ */
+type Env = { DB: D1Database; IP_SALT: string; IMAGES: R2Bucket; PAY?: string } & PayEnv
 type Post = {
   id: string; owner_hash: string; name: string; theme: string; season: number
   closed: number; hidden: number; created_at: number; wish: string | null
@@ -55,6 +61,43 @@ function randomId(n: number) {
 }
 const keyOk = (k: unknown): k is string => typeof k === 'string' && /^[a-z0-9]{16,48}$/.test(k)
 const dayAgo = () => Date.now() - 86400_000
+
+/**
+ * A payment, sent to Recount (the analytics, recount.tools) as a `purchase` with its amount: recount/docs/revenue.md.
+ * The tracker's `rc_vid` cookie joins it to the buyer's visit, so the money is counted under that visit's source.
+ * Never throws or delays the answer. The page sends `pass_paid` with no amount; it must not send `purchase` too.
+ */
+function sendRevenue(req: Request, yen: number, props: Record<string, string>) {
+  const raw = (req.headers.get('cookie') ?? '').match(/(?:^|;\s*)rc_vid=([^;]*)/)?.[1]
+  let v = ''
+  try {
+    v = decodeURIComponent(raw ?? '')
+  } catch {}
+  const country = req.headers.get('cf-ipcountry') ?? ''
+  const send = fetch('https://recount.tools/api/event', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'user-agent': 'Billing',
+      ...(/^[A-Z]{2}$/.test(country) ? { 'x-recount-country': country } : {}),
+    },
+    body: JSON.stringify({
+      name: 'purchase',
+      domain: 'akeomepost.com',
+      url: 'https://akeomepost.com/checkout/success',
+      ...(/^[A-Za-z0-9_-]{8,64}$/.test(v) ? { v } : {}),
+      revenue: { amount: String(yen), currency: 'JPY' },
+      props,
+    }),
+  })
+    .then((res) => {
+      if (!res.ok) console.error('recount revenue', res.status)
+    })
+    .catch((err) => console.error('recount revenue', err))
+  try {
+    waitUntil(send)
+  } catch {}
+}
 
 export async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
   const path = url.pathname.replace(/^\/api/, '')
@@ -159,6 +202,11 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
        FROM letters l LEFT JOIN posts p ON p.id = l.reply_post WHERE l.post_id = ? ORDER BY l.id`)
       .bind(id).all<Letter>()).results
   const unlocked = isUnlocked(post.season)
+  const setup = paySetup(env)
+  const payMode = env.PAY === 'test' ? 'test' : env.PAY === 'paypal' && setup ? 'paypal' : null
+  /** 記念切手セット: whether this writer has bought the season's set. */
+  const hasPass = async () =>
+    !!writerHash && !!(await env.DB.prepare('SELECT 1 FROM passes WHERE writer_hash = ? AND season = ?').bind(writerHash, post.season).first())
 
   // GET /api/p/:id — the post as this visitor may see it. Bodies only reach the owner, and only once opened.
   if (rest === '' && req.method === 'GET') {
@@ -195,6 +243,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       wish: post.wish, cheers: post.wish ? (cheer?.n ?? 0) : 0, cheered: !!post.wish && !!cheer?.mine,
       kanji: kanji.map((t) => ({ k: t.value, n: t.n })), myKanji: kanji.find((t) => t.mine)?.value ?? null,
       unlockAt: unlockAt(post.season), seasonEnd: seasonEnd(post.season), now: Date.now(),
+      // 記念切手: how they are sold here (null: not on sale) and whether this visitor already has the set.
+      pay: payMode, payClient: payMode === 'paypal' ? setup?.clientId : undefined, payLive: payMode === 'paypal' ? setup?.live : undefined, pass: await hasPass(),
       // 先に出す年賀状: whether the post still waits for the friend it was made for, and whether this visitor is its sender.
       gift: post.gift_writer ? { waiting: !!post.gift_hash, mine: writerHash === post.gift_writer } : null,
       letters: list.map((l) => ({
@@ -232,6 +282,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     if (!from) return fail('from_required')
     if (!text) return fail('body_required')
     if (!isSticker(body.sticker)) return fail('bad_sticker')
+    if (isSpecialStamp(body.sticker) && !(await hasPass())) return fail('pass_required', 402)
     if (hasContactOrLink(from) || hasContactOrLink(text)) return fail('no_links')
     // A page loaded before the picture side existed sends neither: the letter then gets the defaults (faceOf).
     const greet = isGreet(body.greet) ? body.greet : null
@@ -257,6 +308,68 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     ).bind(id, from, body.sticker, greet, tone, design, text, writerHash, ipHash, now, now).run()
     if (!r.meta.changes) return fail('already_written', 409)
     return json({ ok: true, id: r.meta.last_row_id })
+  }
+
+  // POST /api/p/:id/pass — only where PAY is 'test': gives the writer the season's 記念切手セット without a payment.
+  // Real payments will arrive from the payment provider's webhook, never from the browser.
+  if (rest === '/pass' && req.method === 'POST') {
+    if (env.PAY !== 'test') return fail('not_found', 404)
+    if (!writerHash) return fail('bad_writer')
+    await env.DB.prepare('INSERT OR IGNORE INTO passes (writer_hash, season, source, created_at) VALUES (?,?,?,?)')
+      .bind(writerHash, post.season, 'test', Date.now()).run()
+    return json({ ok: true })
+  }
+
+  // POST /api/p/:id/pass/order — start paying for the season's 記念切手セット: makes PayPal's order for the page's SDK
+  // to put a card or wallet on. A writer who already has the set is told so instead.
+  if (rest === '/pass/order' && req.method === 'POST') {
+    if (payMode !== 'paypal') return fail('not_found', 404)
+    if (!writerHash) return fail('bad_writer')
+    if (await hasPass()) return json({ pass: true })
+    const kind = body.kind === 'card' || body.kind === 'applepay' || body.kind === 'googlepay' ? body.kind : 'paypal'
+    // Card forms draw people who try stolen numbers: a ceiling per browser and per network, a day.
+    const tries = await env.DB.prepare(
+      'SELECT SUM(writer_hash = ?1) w, COUNT(*) ip FROM pass_orders WHERE created_at > ?3 AND (writer_hash = ?1 OR ip_hash = ?2)',
+    ).bind(writerHash, ipHash, dayAgo()).first<{ w: number | null; ip: number }>()
+    if ((tries?.w ?? 0) >= LIMITS.payTriesPerWriterPerDay || (tries?.ip ?? 0) >= LIMITS.payTriesPerIpPerDay) return fail('pay_limit', 429)
+    const ref = randomId(14)
+    const order = await createPassOrder(env, {
+      ref, customId: `${post.season}:${writerHash}`, yen: PASS.yen, kind,
+      description: `記念切手セット ${post.season}`, returnUrl: `${url.origin}/p/${id}`,
+    })
+    const now = Date.now()
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO pass_orders (order_id, ref, writer_hash, season, kind, yen, status, ip_hash, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+    ).bind(order, ref, writerHash, post.season, kind, PASS.yen, 'created', ipHash, now, now).run()
+    return json({ order })
+  }
+
+  // POST /api/p/:id/pass/finish — after the buyer approved: capture PayPal's order and give the set. The order must be
+  // this writer's own (PayPal holds who it was made for), so another browser's order id gives nothing. A payment PayPal
+  // took but holds counts as paid: the buyer has done their part.
+  if (rest === '/pass/finish' && req.method === 'POST') {
+    if (payMode !== 'paypal') return fail('not_found', 404)
+    if (!writerHash) return fail('bad_writer')
+    if (typeof body.order !== 'string' || !/^[A-Z0-9]{8,32}$/.test(body.order)) return fail('bad_order')
+    const done = await finishPassOrder(env, body.order, `${post.season}:${writerHash}`, PASS.yen)
+    const now = Date.now()
+    if (done.status === 'paid') {
+      const [given] = await env.DB.batch([
+        env.DB.prepare('INSERT OR IGNORE INTO passes (writer_hash, season, source, txn, created_at) VALUES (?,?,?,?,?)')
+          .bind(writerHash, post.season, 'paypal', done.capture, now),
+        env.DB.prepare('UPDATE pass_orders SET status = ?, capture = ?, reason = NULL, updated_at = ? WHERE order_id = ?')
+          .bind(done.held ? 'held' : 'paid', done.capture, now, body.order),
+      ])
+      // Counted once: a second finish of the same order finds the set already given.
+      if (given.meta.changes && env.PAYPAL_ENV === 'live') {
+        const kind = await env.DB.prepare('SELECT kind FROM pass_orders WHERE order_id = ?').bind(body.order).first<{ kind: string }>()
+        sendRevenue(req, PASS.yen, { item: 'kinen', provider: 'paypal', method: kind?.kind ?? '' })
+      }
+      return json({ status: 'paid' })
+    }
+    await env.DB.prepare("UPDATE pass_orders SET status = 'failed', reason = ?, updated_at = ? WHERE order_id = ? AND status = 'created'")
+      .bind(done.reason.slice(0, 60), now, body.order).run()
+    return json({ status: 'failed', reason: done.reason })
   }
 
   // POST /api/p/:id/claim — the friend a post was made for receives it: the post gets a new owner key, which only they

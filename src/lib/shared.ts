@@ -25,6 +25,11 @@ export const STICKERS = [
   'ume', 'matsu', 'takarabune', 'daruma', 'manekineko', 'shishimai', 'hagoita', 'tako',
   'koma', 'sensu', 'omikuji', 'ema', 'hamaya', 'osechi', 'otoso', 'otoshidama',
 ] as const
+/**
+ * The stamps the form shows at first, most used first; the rest open behind ほかの切手. Of the 955 letters up to
+ * 2026-12-25 these eight were on 81% (hitsuji, the one a new letter starts with, on 43%).
+ */
+export const TOP_STICKERS: readonly string[] = ['hitsuji', 'manekineko', 'ume', 'fuji', 'kagamimochi', 'otoshidama', 'hatsuhinode', 'torii']
 const NAMES: Record<(typeof STICKERS)[number], string> = {
   hitsuji: '干支のひつじ', kagamimochi: '鏡餅', kadomatsu: '門松', hatsuhinode: '初日の出', fuji: '富士山', torii: '初詣',
   tsuru: '鶴', kame: '亀', ume: '梅', matsu: '松', takarabune: '宝船', daruma: 'だるま', manekineko: '招き猫',
@@ -32,12 +37,31 @@ const NAMES: Record<(typeof STICKERS)[number], string> = {
   hamaya: '破魔矢', osechi: 'おせち', otoso: 'お屠蘇', otoshidama: 'お年玉',
 }
 /**
+ * 記念切手: stamps printed on foil paper, sold as one set per season (PASS). `foil` is the paper: gold leaf or aurora.
+ * The id is the stored value; `file` is the artwork it shares with /stickers.
+ */
+export const SPECIAL_STAMPS = [
+  { id: 'kin-taka', file: 'taka', name: '金の鷹', foil: 'leaf' },
+  { id: 'kin-nasu', file: 'nasu', name: '金のなす', foil: 'leaf' },
+  { id: 'kin-tai', file: 'tai', name: '金の鯛', foil: 'leaf' },
+  { id: 'kin-kozuchi', file: 'kozuchi', name: '金の小槌', foil: 'leaf' },
+  { id: 'niji-usagi', file: 'yukiusagi', name: 'オーロラの雪うさぎ', foil: 'aurora' },
+  { id: 'niji-hitsuji', file: 'yumehitsuji', name: 'オーロラのひつじ', foil: 'aurora' },
+] as const
+/** The foil a stamp is printed on, or null for an ordinary one. */
+export const foilOf = (s: unknown): 'leaf' | 'aurora' | null => SPECIAL_STAMPS.find((x) => x.id === s)?.foil ?? null
+export const isSpecialStamp = (s: unknown): s is string => foilOf(s) !== null
+/** 記念切手セット: one payment covers every letter the buyer writes in that season. Yen, tax included. */
+export const PASS = { yen: 500 } as const
+
+/**
  * 3D artwork for each sticker: /stickers/<file>.webp.
  * Letters written before the 2026-12 redesign stored an emoji; those keep rendering, mapped to the closest new art where there is one
  * (the remaining emoji art is Microsoft Fluent Emoji 3D, MIT).
  */
 export const STICKER_ART: Record<string, { file: string; name: string }> = {
   ...Object.fromEntries(STICKERS.map((id) => [id, { file: id, name: NAMES[id] }])),
+  ...Object.fromEntries(SPECIAL_STAMPS.map((x) => [x.id, { file: x.file, name: x.name }])),
   '🎍': { file: 'kadomatsu', name: '門松' },
   '🐑': { file: 'hitsuji', name: 'ひつじ' },
   '🌄': { file: 'hatsuhinode', name: '初日の出' },
@@ -63,7 +87,7 @@ export const STICKER_ART: Record<string, { file: string; name: string }> = {
   '🎁': { file: 'gift', name: 'プレゼント' },
   '🌟': { file: 'glowstar', name: 'きらきら星' },
 }
-export const isSticker = (s: unknown): s is string => typeof s === 'string' && (STICKERS as readonly string[]).includes(s)
+export const isSticker = (s: unknown): s is string => typeof s === 'string' && ((STICKERS as readonly string[]).includes(s) || isSpecialStamp(s))
 
 /**
  * 絵柄面: the picture side of a letter, shown when it is opened. Its picture is the letter's stamp; the writer also picks
@@ -167,6 +191,9 @@ export const LIMITS = {
   /** The friend's name on a post made for them: short enough to be read back out of "<name>のあけおめポスト". */
   giftTo: 12,
   lettersPerIpPerDay: 40,
+  /** 記念切手セット: payments started (see pass_orders). A shared network (a school, a phone carrier) has many buyers. */
+  payTriesPerWriterPerDay: 8,
+  payTriesPerIpPerDay: 40,
   /** One picture per letter, at most this big after the browser shrinks it. */
   imageBytes: 3_000_000,
   imageEdge: 2560,

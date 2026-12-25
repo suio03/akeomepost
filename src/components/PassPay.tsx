@@ -1,0 +1,184 @@
+import { useEffect, useRef, useState } from 'react'
+import { ApiError, api, track, writerKey } from '../lib/client'
+import { cardEligible, loadPay, mountCard, mountPayPal, payWithWallet, walletFor, type CardForm, type PayInfo, type PayResult, type PaySdk, type Wallet } from '../lib/pay'
+
+type Method = 'applepay' | 'googlepay' | 'card' | 'paypal'
+
+const SAID: Partial<Record<PayResult, string>> = {
+  declined: 'お支払いができませんでした。別のカードやお支払い方法をお試しください。',
+  failed: 'お支払いを確認できませんでした。もう一度お試しください。二重に請求されることはありません。',
+  invalid: 'カード情報をもう一度ご確認ください。',
+}
+
+/**
+ * The ways to pay for 記念切手セット. On a phone whose wallet is ready (Apple Pay on an iPhone, Google Pay on Android)
+ * the wallet's button comes first, then PayPal in white and the card form behind a link. Elsewhere the card form is
+ * open on top, then PayPal, then the wallet's button if the browser has one.
+ * `onPaid` runs once the server has given the set; `onBusy` follows a payment in progress, so the sheet stays open.
+ */
+export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy }: {
+  postId: string; clientId: string; live: boolean; yen: number; stamp: string; onPaid: () => void; onBusy: (busy: boolean) => void
+}) {
+  const [ready, setReady] = useState<{ sdk: PaySdk; wallet: Wallet | null; card: boolean } | null>(null)
+  const [state, setState] = useState<'loading' | 'ready' | 'none'>('loading')
+  const [cardOpen, setCardOpen] = useState(false)
+  const [valid, setValid] = useState(false)
+  const [busy, setBusy] = useState<Method | null>(null)
+  const [said, setSaid] = useState('')
+  const [tries, setTries] = useState(0)
+  const boxes = { number: useRef<HTMLDivElement>(null), expiry: useRef<HTMLDivElement>(null), cvv: useRef<HTMLDivElement>(null) }
+  const paypalBox = useRef<HTMLDivElement>(null)
+  const googleBox = useRef<HTMLDivElement>(null)
+  const form = useRef<CardForm | null>(null)
+  // A ref, not state: a second tap before the next render would open a second sheet.
+  const inFlight = useRef(false)
+  const paid = useRef(onPaid)
+  paid.current = onPaid
+  const busyOut = useRef(onBusy)
+  busyOut.current = onBusy
+  const wallet = ready?.wallet ?? null
+  const lead = !!wallet?.lead
+
+  const create = (kind: Method) => async () => {
+    const r = await api<{ order?: string; pass?: boolean }>(`/p/${postId}/pass/order`, { body: { w: writerKey(), kind } })
+    return r.pass ? 'pass' : (r.order ?? '')
+  }
+  const finish = async (order: string) =>
+    (await api<{ status: string }>(`/p/${postId}/pass/finish`, { body: { w: writerKey(), order } })).status === 'paid'
+
+  function start(method: Method) {
+    inFlight.current = true
+    setBusy(method)
+    busyOut.current(true)
+    setSaid('')
+    track('pass_checkout_opened', { mode: 'paypal', method })
+  }
+  function done(method: Method, result: PayResult, info: PayInfo) {
+    inFlight.current = false
+    setBusy(null)
+    busyOut.current(false)
+    if (result === 'paid') {
+      track('pass_paid', { mode: 'paypal', method, stamp })
+      paid.current()
+      return
+    }
+    if (result === 'cancelled') return track('pass_cancelled', { method })
+    track('pass_failed', { method, code: result, stage: info.stage ?? '', reason: info.reason ?? '' })
+    setSaid(info.reason === 'pay_limit' ? 'お支払いの回数が多すぎます。また明日お試しください。' : (SAID[result] ?? SAID.failed!))
+    // A wallet that didn't go through: the card form is the other way, so it is opened.
+    if (method !== 'card' && ready?.card) setCardOpen(true)
+  }
+
+  useEffect(() => {
+    let off = false
+    setState('loading')
+    loadPay(clientId).then(
+      async (sdk) => {
+        const w = await walletFor(sdk, live)
+        if (off) return
+        const card = cardEligible(sdk)
+        setReady({ sdk, wallet: w, card })
+        // Where no wallet leads, the card form is open from the start.
+        setCardOpen(card && !w?.lead)
+        setState('ready')
+        track('pass_methods', { wallet: w?.kind ?? 'none', lead: w?.lead ? 1 : 0, form: card ? 1 : 0 })
+      },
+      (err) => {
+        console.warn('[pay] unavailable', err)
+        if (off) return
+        setState('none')
+        track('pass_failed', { method: 'none', code: 'sdk' })
+      },
+    )
+    return () => { off = true }
+  }, [clientId, live, tries])
+
+  useEffect(() => {
+    if (!ready || !paypalBox.current) return
+    const close = mountPayPal(ready.sdk, paypalBox.current, lead, create('paypal'), finish, { start: () => start('paypal'), done: (r, info) => done('paypal', r, info) })
+    return () => close?.()
+  }, [ready])
+
+  useEffect(() => {
+    const { number, expiry, cvv } = boxes
+    if (!ready || !cardOpen || !number.current || !expiry.current || !cvv.current) return
+    const f = mountCard(ready.sdk, { number: number.current, expiry: expiry.current, cvv: cvv.current }, create('card'), finish, setValid)
+    form.current = f
+    return () => { form.current = null; f.close() }
+  }, [ready, cardOpen])
+
+  async function payCard() {
+    if (!form.current || inFlight.current) return
+    start('card')
+    const info: PayInfo = {}
+    done('card', await form.current.pay(info), info)
+  }
+  const tapWallet = useRef(() => {})
+  tapWallet.current = () => {
+    if (!wallet || inFlight.current) return
+    const kind = wallet.kind
+    start(kind)
+    const info: PayInfo = {}
+    // No await before this: the sheet must open inside the tap.
+    payWithWallet(wallet, yen, 'あけおめポスト', create(kind), finish, info).then(
+      (r) => done(kind, r, info),
+      (err) => { info.reason = err instanceof ApiError ? err.code : String(err?.statusCode ?? err?.name ?? 'error').slice(0, 40); done(kind, 'failed', info) },
+    )
+  }
+
+  // Google's own button (its brand rules), drawn by its library into our box.
+  useEffect(() => {
+    const box = googleBox.current
+    if (wallet?.kind !== 'googlepay' || !box) return
+    box.replaceChildren(wallet.client.createButton({
+      onClick: () => tapWallet.current(),
+      buttonType: 'buy', buttonColor: 'black', buttonSizeMode: 'fill', buttonRadius: 999, buttonLocale: 'ja',
+      allowedPaymentMethods: wallet.config.allowedPaymentMethods,
+    }))
+    return () => box.replaceChildren()
+  }, [wallet])
+
+  if (state === 'none') {
+    return (
+      <div className="pay">
+        <p className="pay-said" role="alert">お支払いを読み込めませんでした。通信環境か、広告ブロックの設定をご確認ください。</p>
+        <button type="button" className="btn btn-ghost" onClick={() => setTries((n) => n + 1)}>もう一度読み込む</button>
+      </div>
+    )
+  }
+  const walletButton = wallet && (
+    wallet.kind === 'applepay'
+      ? <button key="wallet" type="button" className="pay-apple" lang="ja" aria-label="Apple Payで支払う" disabled={!!busy} onClick={() => tapWallet.current()} />
+      : <div key="wallet" className="pay-google" ref={googleBox} data-off={busy ? '' : undefined} />
+  )
+  const card = ready?.card && (
+    cardOpen ? (
+      <div key="card" className="pay-card">
+        <div className="pay-f" ref={boxes.number} aria-label="カード番号" />
+        <div className="pay-row">
+          <div className="pay-f" ref={boxes.expiry} aria-label="有効期限" />
+          <div className="pay-f" ref={boxes.cvv} aria-label="セキュリティコード" />
+        </div>
+        <button type="button" className="btn btn-red" disabled={!!busy || !valid} onClick={payCard}>
+          {busy === 'card' ? 'お支払い中…' : `¥${yen}を支払って投函する`}
+        </button>
+      </div>
+    ) : (
+      <button key="card" type="button" className="pay-link" disabled={!!busy} onClick={() => { setCardOpen(true); track('pass_card_opened') }}>
+        クレジットカード・デビットカードで支払う
+      </button>
+    )
+  )
+  const paypal = <div key="paypal" className="pay-paypal" ref={paypalBox} data-off={busy && busy !== 'paypal' ? '' : undefined} />
+  return (
+    <div className="pay" aria-busy={state === 'loading' || !!busy}>
+      {state === 'loading' && <p className="hint">お支払い方法を読み込み中…</p>}
+      {lead
+        ? [walletButton, <p key="or" className="pay-or">または</p>, paypal, card]
+        : [card, paypal, walletButton]}
+      {(busy === 'applepay' || busy === 'googlepay') && <p className="hint">お支払い中…</p>}
+      {said && <p className="pay-said" role="alert">{said}</p>}
+      {state === 'ready' && <p className="pay-fine">カード情報はPayPalが安全に処理し、このサイトには保存されません。PayPalアカウントは不要です。</p>}
+    </div>
+  )
+}
