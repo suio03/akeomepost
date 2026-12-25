@@ -1,6 +1,8 @@
 // Share pictures, drawn in the browser on a canvas in the post's own look.
 //   invite: 1080×1920 for Instagram / TikTok stories. Links in those can't always be tapped, so the post code is printed on it
 //           and friends type it at akeomepost.com/code. Sealed cards show only their stamp, never a name or a word of the letter.
+//   story:  the invite with room left for the story's Link sticker (StorySheet in components/Share.tsx), so a friend taps
+//           through instead of typing the code.
 //   result: after New Year's Day, "N通の年賀状が届きました" with the stamps that came: 1080×1920 for stories, 1080×1080 for X and LINE.
 //   kanji:  ことしの一字, the character the owner's friends picked most for their year, in brush on washi with a red seal (the
 //           way the year's kanji is shown each December), 1080×1920 for stories, with the post code so the owner's followers
@@ -23,7 +25,7 @@ const CARD = [['#fffefa', '#f3ead9'], ['#fffaf6', '#f6e3d8'], ['#fdfcf6', '#ebe7
 export const FONT = `'Zen Maru Gothic', 'Hiragino Maru Gothic ProN', 'Hiragino Sans', sans-serif`
 export const f = (w: number, s: number) => `${w} ${s}px ${FONT}`
 
-export type PicKind = 'invite' | 'result-story' | 'result-square' | 'kanji' | 'kuji'
+export type PicKind = 'invite' | 'story' | 'result-story' | 'result-square' | 'kanji' | 'kuji'
 export type PicInput = { id: string; name: string; theme: string; season: number; stickers: string[]; daysLeft?: number }
 export type KanjiPicInput = { id: string; theme: string; season: number; kanji: { k: string; n: number }[] }
 export type KujiPicInput = { theme: string; season: number; rank: string; word: string; item: string }
@@ -317,7 +319,7 @@ export async function makeSharePic(kind: PicKind, p: PicInput): Promise<Blob> {
   canvas.height = H
   const ctx = canvas.getContext('2d')!
   // Fontsource splits the Japanese font into many subsets: ask for the exact characters drawn so each subset is in before drawing.
-  const text = `${p.name}${p.season}年賀状を届けてねいま通届いています最初の1投函しようコード元旦謹賀新年が届きました！ほか友だちの年賀状が元旦にまとめて届くakeomepost.com/codeで入力1月1日0時まで封をしたまま届きます1月7日まで、まだ間に合いますいまからでもあけおめポスト${etoOf(p.season)}0123456789ABCDEFGHJKMNPQRSTUVWXYZ`
+  const text = `${p.name}${p.season}年賀状を届けてねいま通届いています最初の1投函しようコード元旦謹賀新年が届きました！ほか友だちの年賀状が元旦にまとめて届くakeomepost.com/codeで入力1月1日0時まで封をしたまま届きます1月7日まで、まだ間に合いますいまからでもあけおめポストここから書いてねは開けられません${etoOf(p.season)}0123456789ABCDEFGHJKMNPQRSTUVWXYZ`
   await Promise.all([document.fonts?.load(f(900, 40), text), document.fonts?.load(f(700, 40), text)]).catch(() => {})
   const files = [...new Set(p.stickers.slice(0, 12))]
   const loaded = new Map<string, HTMLImageElement | null>()
@@ -359,6 +361,39 @@ export async function makeSharePic(kind: PicKind, p: PicInput): Promise<Blob> {
     const late = !isUnlocked(p.season) ? '1月1日0時まで封をしたまま届きます' : Date.now() < matsuEnd(p.season) ? '1月7日まで、まだ間に合います' : 'いまからでも間に合います'
     ctx.fillText(late, W / 2, y + 52)
     brand(ctx, logo, W / 2, Math.min(H - 190, y + 150), 36)
+  } else if (kind === 'story') {
+    ctx.fillStyle = L.accent
+    ctx.font = f(700, 38)
+    ctx.letterSpacing = '6px'
+    ctx.fillText(`${p.season}年 ${etoOf(p.season)}年の年賀状`, W / 2, 250)
+    ctx.letterSpacing = '0px'
+    fit(ctx, p.name, W - 150, 80)
+    shadowText(ctx, p.name, W / 2, 352)
+    ctx.font = f(900, 84)
+    shadowText(ctx, 'に年賀状を書いてね', W / 2, 460, L.accent)
+    const bh = cards(ctx, L, imgs, false, 150, 520, W - 300, n > 8 ? 6 : 4, 2, `${p.season}年 元旦`)
+    let y = 520 + bh + 74
+    ctx.fillStyle = '#ffffff'
+    ctx.font = f(700, 38)
+    ctx.fillText(!isUnlocked(p.season) ? '1月1日0時まで開けられません' : Date.now() < matsuEnd(p.season) ? '1月7日まで、まだ間に合います' : 'いまからでも間に合います', W / 2, y)
+    // The Link sticker goes here. The panel is faint, so the picture still looks finished when the sticker is smaller than it.
+    y = Math.max(y + 50, 1290)
+    ctx.fillStyle = 'rgba(255,255,255,0.13)'
+    rr(ctx, 150, y, W - 300, 260, 40)
+    ctx.fill()
+    ctx.fillStyle = L.accent
+    ctx.font = f(900, 46)
+    ctx.fillText('ここから書いてね', W / 2, y + 68)
+    ctx.beginPath()
+    ctx.moveTo(W / 2 - 20, y + 92)
+    ctx.lineTo(W / 2 + 20, y + 92)
+    ctx.lineTo(W / 2, y + 114)
+    ctx.closePath()
+    ctx.fill()
+    ctx.fillStyle = 'rgba(255,255,255,0.85)'
+    ctx.font = f(700, 28)
+    ctx.fillText(`akeomepost.com/code　コード ${formatCode(p.id)}`, W / 2, y + 312)
+    brand(ctx, logo, W / 2, H - 190, 36)
   } else {
     const story = kind === 'result-story'
     ctx.fillStyle = L.accent

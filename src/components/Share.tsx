@@ -5,7 +5,7 @@
 // Pictures go out through the phone's share sheet when it accepts files; otherwise (desktop, or in-app browsers that
 // can't share or download) the picture opens on screen to save with a long press.
 import { useEffect, useRef, useState } from 'react'
-import { inAppBrowser, markLinkSent, shareUrl, track } from '../lib/client'
+import { inAppBrowser, markLinkSent, savePictures, shareUrl, track } from '../lib/client'
 import { formatCode, isUnlocked, matsuEnd } from '../lib/shared'
 import { makeSharePic, type PicInput, type PicKind } from '../lib/sharePic'
 
@@ -163,6 +163,9 @@ export function usePics() {
   return { share, prepare, load, busy, shown, close }
 }
 
+/** An owner's link for Instagram: `utm_campaign` tells a story's visits from those of a DM. */
+export const igUrl = (id: string, to: 'story' | 'dm') => `${shareUrl(id, 'instagram', 'owner')}&utm_campaign=${to}`
+
 /** The post's own pictures: the story invite and, after New Year, how many cards came. */
 export function useSharePic(post: SharePost) {
   const pics = usePics()
@@ -171,6 +174,7 @@ export function useSharePic(post: SharePost) {
   return {
     ...pics,
     prepare: (k: PicKind) => pics.prepare(id(k), make(k)),
+    picture: (k: PicKind) => pics.load(id(k), make(k)),
     share: (k: PicKind, via: string, who?: string) =>
       pics.share(k, id(k), make(k), {
         via,
@@ -183,6 +187,7 @@ export function useSharePic(post: SharePost) {
 
 const PIC_NOTE: Record<PicKind, string> = {
   invite: 'Instagram・TikTokのストーリーに投稿しよう。',
+  story: 'Instagramのストーリーに投稿しよう。',
   'result-story': 'Instagram・TikTokのストーリーに投稿しよう。',
   'result-square': 'X・LINE・Instagramの投稿に添えてどうぞ。',
   kanji: 'Instagram・TikTokのストーリーに投稿しよう。',
@@ -235,10 +240,12 @@ export function PicViewer({ shown, post, onClose }: { shown: Shown; post: { id: 
  * `group`: the LINE button names group chats, where one message reaches many friends.
  * `igFirst`: Instagram is the big button and LINE the first tile, for owners in Instagram's own browser. On 2026-12-25
  * 4 of the 9 people who made a post there sent it to no one, against none of the 8 elsewhere.
+ * `onStory`: opens StorySheet. Owners get it as a button of its own, and the Instagram tile is then for DMs only: up to
+ * 2026-12-25, 17 of 38 posts drew 225 of the 254 visits from Instagram, i.e. links put where many friends see them.
  */
 export function SharePanel({
-  post, who, flash, pic, compact, group, igFirst,
-}: { post: SharePost; who: 'owner' | 'friend'; flash: (t: string) => void; pic: ReturnType<typeof useSharePic>; compact?: boolean; group?: boolean; igFirst?: boolean }) {
+  post, who, flash, pic, compact, group, igFirst, onStory,
+}: { post: SharePost; who: 'owner' | 'friend'; flash: (t: string) => void; pic: ReturnType<typeof useSharePic>; compact?: boolean; group?: boolean; igFirst?: boolean; onStory?: () => void }) {
   const link = (via: string) => shareUrl(post.id, via, who)
   const text = who === 'owner' ? inviteText(post) : isUnlocked(post.season) ? `${post.name}に年賀状を届けよう📮 元旦を過ぎても、まだ間に合います` : `${post.name}に年賀状を届けよう📮 元旦まで封をしたまま届くポストです`
   const [canNative, setCanNative] = useState(false)
@@ -255,8 +262,8 @@ export function SharePanel({
   }
   const instagram = async () => {
     pic.prepare('invite')
-    const ok = await copyText(link('instagram'))
-    track('link_shared', { from, via: 'instagram', letters })
+    const ok = await copyText(onStory ? igUrl(post.id, 'dm') : link('instagram'))
+    track('link_shared', { from, via: 'instagram', letters, ...(onStory ? { to: 'dm' } : {}) })
     sent()
     if (ok) setIgCopied(true)
     else pic.share('invite', 'instagram', who)
@@ -269,15 +276,22 @@ export function SharePanel({
   const copied = igCopied && (
     <div className="send-ig" role="status">
       <b>リンクをコピーしました</b>
-      <p>InstagramのDMか、ストーリーのリンクスタンプに貼ってね。</p>
-      <button type="button" className="btn btn-ghost btn-small" onClick={() => pic.share('invite', 'instagram', who)} disabled={pic.busy === 'invite'}>
-        ストーリー用の画像もつくる
-      </button>
+      <p>{onStory ? 'InstagramのDMやグループに貼って送ってね。' : 'InstagramのDMか、ストーリーのリンクスタンプに貼ってね。'}</p>
+      {!onStory && (
+        <button type="button" className="btn btn-ghost btn-small" onClick={() => pic.share('invite', 'instagram', who)} disabled={pic.busy === 'invite'}>
+          ストーリー用の画像もつくる
+        </button>
+      )}
     </div>
+  )
+  const story = onStory && (
+    <button type="button" className={`btn btn-ig ${igFirst ? 'send-main' : 'send-story'}`} onPointerEnter={() => pic.prepare('story')} onClick={onStory}>
+      <span className="sh-ic">{I.instagram}</span>ストーリーに投稿する
+    </button>
   )
   return (
     <div className={`send-panel${compact ? ' compact' : ''}`}>
-      {igFirst ? (
+      {igFirst && story ? story : igFirst ? (
         <button type="button" className="btn btn-ig send-main" onPointerEnter={() => pic.prepare('invite')} onClick={instagram}>
           <span className="sh-ic">{I.instagram}</span>Instagramで送る
         </button>
@@ -287,15 +301,17 @@ export function SharePanel({
           {group ? 'LINEのグループに送る' : 'LINEで送る'}
         </button>
       )}
-      {igFirst && copied}
+      {igFirst && !story && copied}
+      {!igFirst && story}
       <div className="send-grid">
-        {igFirst ? (
+        {igFirst && (
           <button type="button" className="send-tile t-line" onClick={line}>
             <span className="sh-ic">{I.line}</span>LINE
           </button>
-        ) : (
+        )}
+        {(!igFirst || story) && (
           <button type="button" className="send-tile t-ig" onPointerEnter={() => pic.prepare('invite')} onClick={instagram}>
-            <span className="sh-ic">{I.instagram}</span>Instagram
+            <span className="sh-ic">{I.instagram}</span>{story ? 'DM' : 'Instagram'}
           </button>
         )}
         <button type="button" className="send-tile t-copy" onClick={copy}>
@@ -320,7 +336,7 @@ export function SharePanel({
           <span className="sh-ic">{I.x}</span>X
         </button>
       </div>
-      {!igFirst && copied}
+      {(!igFirst || story) && copied}
       {pic.busy === 'invite' && <p className="send-note">画像をつくっています…</p>}
       <p className="send-code">
         <span>コード</span>
@@ -349,6 +365,79 @@ export function Sheet({ title, children, onClose }: { title: string; children: R
         {children}
       </div>
     </div>
+  )
+}
+
+/**
+ * Posting the link in an Instagram story, step by step: save the picture (it leaves room for the sticker), copy the link,
+ * then put it in the story's Link sticker. The link counts as sent when it is copied, not when this opens.
+ */
+export function StorySheet({ post, from, pic, onClose }: { post: SharePost; from: string; pic: ReturnType<typeof useSharePic>; onClose: () => void }) {
+  const [blob, setBlob] = useState<Blob | null>(null)
+  const [url, setUrl] = useState('')
+  const [failed, setFailed] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [hold, setHold] = useState(false)
+  /** The browser refused to copy: show the link itself, to be copied with a long press. */
+  const [manual, setManual] = useState(false)
+  const letters = lettersStep(post.letters.length)
+  useEffect(() => {
+    let live = true
+    let made = ''
+    // Instagram's and LINE's own browsers can neither share nor download a file: the picture is saved with a long press.
+    setHold(!!inAppBrowser())
+    track('story_opened', { from, letters })
+    pic.picture('story').then((b) => {
+      if (!live) return
+      made = URL.createObjectURL(b)
+      setBlob(b)
+      setUrl(made)
+    }, () => live && setFailed(true))
+    return () => {
+      live = false
+      if (made) URL.revokeObjectURL(made)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [post.id])
+  const save = async () => {
+    if (!blob) return
+    track('pic_saved', { kind: 'story' })
+    if (!(await savePictures([blob], `akeomepost-${post.id}-story`))) setHold(true)
+  }
+  const copy = async () => {
+    if (!(await copyText(igUrl(post.id, 'story')))) return setManual(true)
+    setManual(false)
+    if (!copied) track('link_shared', { from, via: 'instagram', to: 'story', letters })
+    markLinkSent(post.id)
+    setCopied(true)
+  }
+  return (
+    <Sheet title="ストーリーに投稿する" onClose={onClose}>
+      <div className="story-steps">
+        {!failed && (
+          <div className="story-pic">
+            {url ? <img src={url} alt="ストーリー用の画像" /> : <span role="status">画像を<br />つくっています…</span>}
+          </div>
+        )}
+        <ol className="step-how">
+          {!failed && (
+            <li>
+              {hold ? <><b>画像を長押し</b>して保存</> : <b>画像を保存</b>}
+              {!hold && <button type="button" className="btn btn-ghost btn-small" onClick={save} disabled={!blob}>保存する</button>}
+            </li>
+          )}
+          <li>
+            <b>リンクをコピー</b>
+            <button type="button" className={`btn btn-small ${copied ? 'btn-ghost' : 'btn-gold'}`} onClick={copy}>{copied ? '✓ コピー済み' : 'コピーする'}</button>
+            {manual && <span className="story-link" role="status">長押しでコピーしてね<br /><span>{igUrl(post.id, 'story')}</span></span>}
+          </li>
+          <li>
+            Instagramでストーリーをつくり、<b>スタンプ</b>の<b>「リンク」</b>に貼りつける
+          </li>
+        </ol>
+      </div>
+      <p className="story-note">リンクは「ここから書いてね」の下に置いてね。</p>
+    </Sheet>
   )
 }
 

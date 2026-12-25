@@ -9,7 +9,7 @@ import { CreateForm, SWATCH } from '../components/CreateForm'
 import { Questions } from '../components/Questions'
 import { YearCards } from '../components/YearCards'
 import { type Kuji, drawKuji, kujiOf, kujiText } from '../lib/kuji'
-import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, usePics, useSharePic, xHref, lettersStep } from '../components/Share'
+import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, StorySheet, copyText, igUrl, inviteText, lineHref, openOut, usePics, useSharePic, xHref, lettersStep } from '../components/Share'
 import {
   ApiError, ERRORS, markRewardSeen, markSeen, rewardSeen, seenOf, IN_APP_NAME, api, draftCameBack, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
   ownerUrl, postUrl, rememberOwned, savePictures, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, groupsSent, markGroupSent, resendDone, markResendDone, markLinkSent, markSendStep, sendStepDue, type InApp,
@@ -48,6 +48,7 @@ type Modal =
   | { kind: 'open'; letter: Opened }
   | { kind: 'report' }
   | { kind: 'share' }
+  | { kind: 'story'; from: string }
   | { kind: 'ownerlink' }
   | { kind: 'look' }
   | { kind: 'qa' }
@@ -327,7 +328,7 @@ function PostPage() {
 
   const letterModals = (
     <>
-      {modal?.kind === 'send' && <SendStep post={post} n={modal.n} igFirst={igFirst} pic={pic} onClose={() => setModal(null)} />}
+      {modal?.kind === 'send' && <SendStep post={post} n={modal.n} igFirst={igFirst} pic={pic} onStory={() => setModal({ kind: 'story', from: 'send_step' })} onClose={() => setModal(null)} />}
       {modal?.kind === 'write' && (
         <WriteModal
           post={post}
@@ -502,7 +503,7 @@ function PostPage() {
           <div className="send-card">
             <SendGoal count={count} theme={post.theme} onLook={() => setModal({ kind: 'look' })} groups={groupsOpen && !igFirst} igFirst={igFirst} />
             {groupsOpen && !igFirst && <GroupPicks post={post} sent={sentGroups} onSent={setSentGroups} />}
-            <SharePanel post={post} who="owner" flash={flash} pic={pic} group igFirst={igFirst} />
+            <SharePanel post={post} who="owner" flash={flash} pic={pic} group igFirst={igFirst} onStory={() => setModal({ kind: 'story', from: 'owner' })} />
             {/* These all open LINE, so in Instagram's browser they come after its own button. */}
             {groupsOpen && igFirst && (
               <div className="grp-after">
@@ -626,14 +627,7 @@ function PostPage() {
         {post.isOwner && !unlocked && (
           <OwnerBar
             igFirst={igFirst}
-            onInstagram={async () => {
-              pic.prepare('invite')
-              const ok = await copyText(shareUrl(post.id, 'instagram', 'owner'))
-              track('link_shared', { from: 'owner_bar', via: 'instagram', letters: lettersStep(count) })
-              markLinkSent(post.id)
-              if (ok) flash('リンクをコピーしました。DMやストーリーに貼ってね')
-              else pic.share('invite', 'instagram', 'owner')
-            }}
+            onStory={() => setModal({ kind: 'story', from: 'owner_bar' })}
             onLine={() => { track('link_shared', { from: 'owner_bar', via: 'line', letters: lettersStep(count) }); markLinkSent(post.id); openOut(lineHref(inviteText(post), shareUrl(post.id, 'line', 'owner'))) }}
             onMore={() => { pic.prepare('invite'); setModal({ kind: 'share' }) }}
           />
@@ -665,7 +659,7 @@ function PostPage() {
           <div className="send-card">
             <h2>1月7日までは、まだ間に合います</h2>
             <p className="muted" style={{ color: 'rgba(255,255,255,0.78)' }}>松の内のあいだは年賀状。まだ書いていない友だちにもリンクを送ろう。届いた年賀状はすぐ開けられます。</p>
-            <SharePanel post={post} who="owner" flash={flash} pic={pic} igFirst={igFirst} />
+            <SharePanel post={post} who="owner" flash={flash} pic={pic} igFirst={igFirst} onStory={() => setModal({ kind: 'story', from: 'owner' })} />
           </div>
         )}
         {post.isOwner && <OwnerTools post={post} flash={flash} reload={load} onLink={() => askOwnerLink('tools')} onLook={() => setModal({ kind: 'look' })} />}
@@ -776,9 +770,10 @@ function PostPage() {
       })()}
       {modal?.kind === 'share' && (
         <Sheet title={post.isOwner ? '友だちにリンクを送ろう' : 'このポストをシェア'} onClose={() => setModal(null)}>
-          <SharePanel post={post} who={post.isOwner ? 'owner' : 'friend'} flash={flash} pic={pic} igFirst={post.isOwner && igFirst} />
+          <SharePanel post={post} who={post.isOwner ? 'owner' : 'friend'} flash={flash} pic={pic} igFirst={post.isOwner && igFirst} onStory={post.isOwner ? () => setModal({ kind: 'story', from: 'owner' }) : undefined} />
         </Sheet>
       )}
+      {modal?.kind === 'story' && <StorySheet post={post} from={modal.from} pic={pic} onClose={() => setModal(null)} />}
       {modal?.kind === 'ownerlink' && (
         <Sheet title="友だちに送るリンクではありません" onClose={() => setModal(null)}>
           <p className="muted look-note">
@@ -808,7 +803,7 @@ function PostPage() {
  * Owner on a phone: sending the link stays in reach while looking over the cards.
  * Steps aside while the send card's own main button is on screen, so there are never two of them one over the other.
  */
-function OwnerBar({ igFirst, onLine, onInstagram, onMore }: { igFirst: boolean; onLine: () => void; onInstagram: () => void; onMore: () => void }) {
+function OwnerBar({ igFirst, onLine, onStory, onMore }: { igFirst: boolean; onLine: () => void; onStory: () => void; onMore: () => void }) {
   const [aside, setAside] = useState(true)
   useEffect(() => {
     const el = document.querySelector('.send-card .send-main')
@@ -820,8 +815,8 @@ function OwnerBar({ igFirst, onLine, onInstagram, onMore }: { igFirst: boolean; 
   return (
     <div className={`cal-actions owner-bar${aside ? ' aside' : ''}`} aria-hidden={aside}>
       {igFirst ? (
-        <button type="button" className="btn btn-ig" tabIndex={aside ? -1 : 0} onClick={onInstagram}>
-          <span className="sh-ic">{ShareIcon.instagram}</span>Instagramで送る
+        <button type="button" className="btn btn-ig" tabIndex={aside ? -1 : 0} onClick={onStory}>
+          <span className="sh-ic">{ShareIcon.instagram}</span>ストーリーに投稿
         </button>
       ) : (
         <button type="button" className="btn btn-green" tabIndex={aside ? -1 : 0} onClick={onLine}>
@@ -931,7 +926,7 @@ function ResendNotice({ post }: { post: Post }) {
  * Right after a post is made: one screen, one thing to do. Of the 191 posts up to 2026-12-25, 74% of those whose link was
  * sent got a letter, against 9% of the rest; a third of all posts were never sent. Leaving is always one tap.
  */
-function SendStep({ post, n, igFirst, pic, onClose }: { post: Post; n: 1 | 2; igFirst: boolean; pic: ReturnType<typeof useSharePic>; onClose: () => void }) {
+function SendStep({ post, n, igFirst, pic, onStory, onClose }: { post: Post; n: 1 | 2; igFirst: boolean; pic: ReturnType<typeof useSharePic>; onStory: () => void; onClose: () => void }) {
   const [copied, setCopied] = useState<'instagram' | 'copy' | null>(null)
   const later = () => {
     if (!copied) track('send_step_closed', { n })
@@ -952,8 +947,8 @@ function SendStep({ post, n, igFirst, pic, onClose }: { post: Post; n: 1 | 2; ig
   }
   const instagram = async () => {
     pic.prepare('invite')
-    const ok = await copyText(shareUrl(post.id, 'instagram', 'owner'))
-    track('link_shared', { from: 'send_step', via: 'instagram', letters: '0' })
+    const ok = await copyText(igUrl(post.id, 'dm'))
+    track('link_shared', { from: 'send_step', via: 'instagram', to: 'dm', letters: '0' })
     markLinkSent(post.id)
     if (ok) return setCopied('instagram')
     onClose()
@@ -968,7 +963,7 @@ function SendStep({ post, n, igFirst, pic, onClose }: { post: Post; n: 1 | 2; ig
   // A screenshot or another copy may have replaced the link meanwhile.
   const [again, setAgain] = useState(false)
   const recopy = async () => {
-    if (!copied || !(await copyText(shareUrl(post.id, copied, 'owner')))) return
+    if (!copied || !(await copyText(copied === 'instagram' ? igUrl(post.id, 'dm') : shareUrl(post.id, copied, 'owner')))) return
     setAgain(true)
     window.setTimeout(() => setAgain(false), 2000)
   }
@@ -985,7 +980,6 @@ function SendStep({ post, n, igFirst, pic, onClose }: { post: Post; n: 1 | 2; ig
               <li>{copied === 'instagram' ? <><b>InstagramのDM</b>を開く</> : <>友だちとの<b>トーク</b>を開く</>}</li>
               <li>入力らんを<b>長押し</b>して、<b>貼りつけて送る</b></li>
             </ol>
-            {copied === 'instagram' && <p className="step-lead"><span>ストーリーなら、</span><span>「リンク」スタンプに貼ってね。</span></p>}
           </div>
         ) : (
           <div className="step-body">
@@ -1004,9 +998,12 @@ function SendStep({ post, n, igFirst, pic, onClose }: { post: Post; n: 1 | 2; ig
           ) : (
             <>
               {igFirst ? (
-                <button type="button" className="btn btn-ig send-main" onPointerEnter={() => pic.prepare('invite')} onClick={instagram}>
-                  <span className="sh-ic">{ShareIcon.instagram}</span>Instagramで送る
-                </button>
+                <>
+                  <button type="button" className="btn btn-ig send-main" onPointerEnter={() => pic.prepare('story')} onClick={onStory}>
+                    <span className="sh-ic">{ShareIcon.instagram}</span>ストーリーに投稿する
+                  </button>
+                  <button type="button" className="btn btn-ghost step-dm" onClick={instagram}>DMで送る</button>
+                </>
               ) : (
                 <button type="button" className="btn btn-green send-main" onClick={line}>
                   <span className="sh-ic">{ShareIcon.line}</span>LINEで送る

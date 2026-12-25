@@ -622,6 +622,21 @@ section.block { padding: 80px 0 0; }
 .send-ig { display: grid; justify-items: center; gap: 6px; padding: 12px; border-radius: 14px; background: rgba(221, 42, 123, 0.12); border: 1px solid rgba(221, 42, 123, 0.35); text-align: center; }
 .send-ig p { margin: 0; font-size: 0.85rem; }
 .send-ig .btn-ghost { margin-top: 4px; }
+.send-story { width: 100%; }
+/* StorySheet: the picture beside its three steps. */
+.story-steps { display: grid; grid-template-columns: minmax(96px, 34%) minmax(0, 1fr); gap: 14px; align-items: center; }
+.story-steps:not(:has(.story-pic)) { grid-template-columns: 1fr; }
+.story-pic { aspect-ratio: 9 / 16; display: grid; place-items: center; border-radius: 14px; overflow: hidden; background: #efe6d6; color: var(--muted); font-size: 0.78rem; text-align: center; box-shadow: 0 4px 14px rgba(34, 53, 94, 0.2); }
+.story-pic img { display: block; width: 100%; height: 100%; object-fit: cover; -webkit-touch-callout: default; }
+.story-steps .step-how { max-width: none; margin: 0; }
+.story-steps .step-how li { padding: 12px 12px 12px 48px; font-size: 0.9rem; }
+.story-steps .step-how li::before { left: 10px; }
+.story-steps .step-how .btn { display: flex; width: 100%; margin-top: 8px; padding-inline: 8px; white-space: nowrap; }
+.story-steps .btn-ghost, .step-foot .step-dm { color: var(--navy, #22355e); border-color: rgba(34, 53, 94, 0.35); background: #fff; }
+.story-link { display: block; margin-top: 8px; font-size: 0.75rem; overflow-wrap: anywhere; }
+.story-link span { user-select: all; -webkit-user-select: all; }
+.story-note { margin: 14px 0 0; font-size: 0.85rem; color: var(--muted); text-align: center; }
+.step-foot .step-dm { width: 100%; margin-top: 12px; }
 .send-code { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px 10px; font-size: 0.85rem; text-align: center; }
 .send-code span { opacity: 0.8; font-weight: 700; }
 .send-code b { font: 900 1.15rem var(--display); letter-spacing: 0.12em; }
@@ -1005,6 +1020,8 @@ section.block { padding: 80px 0 0; }
   .send-tile { min-height: 70px; font-size: 0.74rem; padding: 8px 2px; border-radius: 14px; }
   .send-tile .sh-ic { width: 34px; height: 34px; padding: 7px; }
   .send-panel:not(:has(.t-more)) .send-grid { grid-template-columns: repeat(3, 1fr); }
+  .send-panel .send-grid:has(.send-tile:nth-child(4)) { grid-template-columns: repeat(4, 1fr); }
+  .send-panel .send-grid:has(.send-tile:nth-child(5)) { grid-template-columns: repeat(5, 1fr); }
   .result-card .send-grid { grid-template-columns: repeat(4, 1fr); }
 
   /* Write modal: stamps scroll sideways in two rows so the message box is on the first screen. */
