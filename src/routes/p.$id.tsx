@@ -129,19 +129,28 @@ function PostPage() {
     window.setTimeout(() => setToast(''), 2600)
   }, [])
 
+  // The owner looking at their own post as a friend sees it: loaded without the owner key, and only to look at.
+  const [peek, setPeek] = useState('')
+  const peekNow = useRef('')
+  peekNow.current = peek
   const load = useCallback(async () => {
     const k = ownerKey(id)
-    const qs = new URLSearchParams({ w: writerKey() })
-    if (k) qs.set('k', k)
+    const qs = new URLSearchParams(peek === id ? {} : { w: writerKey() })
+    if (k && peek !== id) qs.set('k', k)
     try {
       const p = await api<Post>(`/p/${id}?${qs}`)
+      if (peekNow.current !== peek) return
       setPost(p)
       setSkew(p.now - Date.now())
       if (p.isOwner && k) rememberOwned(id, k, p.name)
     } catch (e) {
-      setError(errorText(e))
+      if (peekNow.current !== peek) return
+      if (peek) {
+        setPeek('')
+        flash(errorText(e))
+      } else setError(errorText(e))
     }
-  }, [id])
+  }, [id, peek, flash])
 
   useEffect(() => {
     // Owner link: /p/<id>#k=<key> saves the key in this browser, then drops it from the address bar.
@@ -396,8 +405,16 @@ function PostPage() {
     )
   }
 
+  const peeking = peek === post.id && !post.isOwner
   return (
-    <div className="cal-page" data-theme={post.theme} data-role={post.isOwner ? 'owner' : 'friend'}>
+    <>
+    {peeking && (
+      <div className="peek-bar" role="status">
+        <b>友だちには、こう見えます</b>
+        <button type="button" className="btn btn-gold btn-small" onClick={() => { setPeek(''); window.scrollTo(0, 0) }}>もどる</button>
+      </div>
+    )}
+    <div className="cal-page" data-theme={post.theme} data-role={post.isOwner ? 'owner' : 'friend'} inert={peeking}>
       <Twinkle count={30} />
       <div className="wrap">
         <div className={`cal-head${ask ? ' ask' : ''}`}>
@@ -470,6 +487,15 @@ function PostPage() {
 
         {post.isOwner && !unlocked && (
           <ResendNotice post={post} />
+        )}
+
+        {post.isOwner && !unlocked && (
+          <div className="own-view">
+            <p><span>この画面が見えるのは、あなただけ。</span><span>友だちには、年賀状を書くページが開きます。</span></p>
+            <button type="button" onClick={() => { track('friend_view_shown', { letters: lettersStep(count) }); setPeek(post.id); window.scrollTo(0, 0) }}>
+              友だちの画面を見る
+            </button>
+          </div>
         )}
 
         {post.isOwner && !unlocked && (
@@ -774,6 +800,7 @@ function PostPage() {
       {pic.shown && <PicViewer shown={pic.shown} post={post} onClose={pic.close} />}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
+    </>
   )
 }
 
@@ -938,23 +965,42 @@ function SendStep({ post, n, igFirst, pic, onClose }: { post: Post; n: 1 | 2; ig
     markLinkSent(post.id)
     setCopied('copy')
   }
+  // A screenshot or another copy may have replaced the link meanwhile.
+  const [again, setAgain] = useState(false)
+  const recopy = async () => {
+    if (!copied || !(await copyText(shareUrl(post.id, copied, 'owner')))) return
+    setAgain(true)
+    window.setTimeout(() => setAgain(false), 2000)
+  }
   return (
     <div className="modal-back">
       <div className="modal full send-step" role="dialog" aria-modal="true" aria-labelledby="send-step-t">
         <button type="button" className="step-later" onClick={later}>{copied ? '閉じる' : 'あとで'}</button>
-        <div className="step-body">
-          <p className="step-tag">{n === 1 ? 'ポストができました' : 'まだ年賀状が届いていません'}</p>
-          <h2 id="send-step-t">{n === 1 ? <>あと<b>1</b>ステップ！<br />友だちに送ろう</> : <>友だちに<br />リンクを送ろう</>}</h2>
-          <p className="step-lead"><span>リンクを受け取った友だちが、</span><span>年賀状を書いてくれます。</span><span>送らないと、</span><span>ポストは空のままです。</span></p>
-          <MiniPost name={post.name} theme={post.theme} owner={null} plain />
-        </div>
+        {copied ? (
+          <div className="step-body" role="status">
+            <h2 id="send-step-t">リンクを<br />コピーしました</h2>
+            <p className="step-link"><span className="sh-ic">{ShareIcon.link}</span>akeomepost.com/p/{post.id}</p>
+            <p className="step-next">つぎは、友だちに送ろう</p>
+            <ol className="step-how">
+              <li>{copied === 'instagram' ? <><b>InstagramのDM</b>を開く</> : <>友だちとの<b>トーク</b>を開く</>}</li>
+              <li>入力らんを<b>長押し</b>して、<b>貼りつけて送る</b></li>
+            </ol>
+            {copied === 'instagram' && <p className="step-lead"><span>ストーリーなら、</span><span>「リンク」スタンプに貼ってね。</span></p>}
+          </div>
+        ) : (
+          <div className="step-body">
+            <p className="step-tag">{n === 1 ? 'ポストができました' : 'まだ年賀状が届いていません'}</p>
+            <h2 id="send-step-t">{n === 1 ? <>あと<b>1</b>ステップ！<br />友だちに送ろう</> : <>友だちに<br />リンクを送ろう</>}</h2>
+            <p className="step-lead"><span>リンクを受け取った友だちが、</span><span>年賀状を書いてくれます。</span><span>送らないと、</span><span>ポストは空のままです。</span></p>
+            <MiniPost name={post.name} theme={post.theme} owner={null} plain />
+          </div>
+        )}
         <div className="step-foot">
           {copied ? (
-            <div role="status">
-              <b className="step-done">リンクをコピーしました</b>
-              <p>{copied === 'instagram' ? 'InstagramのDMか、ストーリーのリンクスタンプに貼ってね。' : 'グループや友だちとのトークに貼ってね。'}</p>
-              <button type="button" className="btn btn-gold send-main" onClick={onClose}>ポストを見る</button>
-            </div>
+            <>
+              <button type="button" className="btn btn-gold send-main" onClick={recopy}>{again ? 'コピーしました' : 'もう一度コピーする'}</button>
+              <button type="button" className="btn-link step-copy" onClick={onClose}>自分のポストを見る</button>
+            </>
           ) : (
             <>
               {igFirst ? (
