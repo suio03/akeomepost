@@ -599,8 +599,8 @@ section.block { padding: 80px 0 0; }
 .sh-ic svg { width: 100%; height: 100%; }
 .btn .sh-ic { margin-right: 8px; }
 .send-panel { display: grid; gap: 12px; }
-.send-line { width: 100%; font-size: 1.05rem; }
-.send-line .sh-ic { width: 26px; height: 26px; }
+.send-main { width: 100%; font-size: 1.05rem; }
+.send-main .sh-ic { width: 26px; height: 26px; }
 .send-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; }
 .send-tile {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
@@ -990,7 +990,7 @@ section.block { padding: 80px 0 0; }
   .cal-actions .btn { flex: 1 1 0; min-width: 0; padding: 0 12px; white-space: nowrap; font-size: 0.9rem; }
 
   .owner-bar { display: flex; }
-  .owner-bar .btn-green { flex: 1.4 1 0; }
+  .owner-bar .btn-green, .owner-bar .btn-ig { flex: 1.4 1 0; }
   .owner-bar { transition: opacity 0.2s, transform 0.2s; }
   .owner-bar.aside { opacity: 0; transform: translateY(100%); pointer-events: none; }
   .send-card { margin-bottom: 18px; }
@@ -1318,6 +1318,9 @@ a.gift-entry { text-decoration: none; }
 
 /* ---------- Owner: named group chats to send to ---------- */
 .grp-picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-width: 520px; margin: 0 auto 14px; }
+.grp-after { margin-top: 16px; }
+.grp-after p { margin: 0 0 8px; text-align: center; font-size: 0.88rem; font-weight: 700; color: var(--c-text); }
+.grp-after .grp-picks { margin-bottom: 0; }
 .grp-pick {
   min-height: 48px; padding: 8px 6px; border-radius: 14px; border: 2px solid #06c755; cursor: pointer;
   background: #fff; color: var(--ink); font: 700 0.9rem/1.25 var(--body); box-shadow: 0 3px 0 rgba(0, 0, 0, 0.22);

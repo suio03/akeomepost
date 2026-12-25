@@ -112,6 +112,8 @@ function PostPage() {
   const pic = useSharePic(post ?? NO_POST)
   const narrow = useNarrow()
   useEffect(() => setInApp(inAppBrowser()), [])
+  // An owner who came through Instagram has their friends there: Instagram is the main way to send, LINE the second.
+  const igFirst = inApp === 'instagram'
   // A letter started here and never posted: the write button offers to go on with it.
   const [hasDraft, setHasDraft] = useState(false)
   useEffect(() => setHasDraft(!!draftOf(id)), [id, modal])
@@ -456,9 +458,16 @@ function PostPage() {
 
         {post.isOwner && !unlocked && (
           <div className="send-card">
-            <SendGoal count={count} theme={post.theme} onLook={() => setModal({ kind: 'look' })} groups={groupsOpen} />
-            {groupsOpen && <GroupPicks post={post} sent={sentGroups} onSent={setSentGroups} />}
-            <SharePanel post={post} who="owner" flash={flash} pic={pic} group />
+            <SendGoal count={count} theme={post.theme} onLook={() => setModal({ kind: 'look' })} groups={groupsOpen && !igFirst} igFirst={igFirst} />
+            {groupsOpen && !igFirst && <GroupPicks post={post} sent={sentGroups} onSent={setSentGroups} />}
+            <SharePanel post={post} who="owner" flash={flash} pic={pic} group igFirst={igFirst} />
+            {/* These all open LINE, so in Instagram's browser they come after its own button. */}
+            {groupsOpen && igFirst && (
+              <div className="grp-after">
+                <p>LINEのグループに送る</p>
+                <GroupPicks post={post} sent={sentGroups} onSent={setSentGroups} />
+              </div>
+            )}
           </div>
         )}
 
@@ -573,6 +582,14 @@ function PostPage() {
         {/* Owner on a phone: sending the link stays in reach while looking over the cards. */}
         {post.isOwner && !unlocked && (
           <OwnerBar
+            igFirst={igFirst}
+            onInstagram={async () => {
+              pic.prepare('invite')
+              const ok = await copyText(shareUrl(post.id, 'instagram', 'owner'))
+              track('link_shared', { from: 'owner_bar', via: 'instagram', letters: lettersStep(count) })
+              if (ok) flash('リンクをコピーしました。DMやストーリーに貼ってね')
+              else pic.share('invite', 'instagram', 'owner')
+            }}
             onLine={() => { track('link_shared', { from: 'owner_bar', via: 'line', letters: lettersStep(count) }); openOut(lineHref(inviteText(post), shareUrl(post.id, 'line', 'owner'))) }}
             onMore={() => { pic.prepare('invite'); setModal({ kind: 'share' }) }}
           />
@@ -604,7 +621,7 @@ function PostPage() {
           <div className="send-card">
             <h2>1月7日までは、まだ間に合います</h2>
             <p className="muted" style={{ color: 'rgba(255,255,255,0.78)' }}>松の内のあいだは年賀状。まだ書いていない友だちにもリンクを送ろう。届いた年賀状はすぐ開けられます。</p>
-            <SharePanel post={post} who="owner" flash={flash} pic={pic} />
+            <SharePanel post={post} who="owner" flash={flash} pic={pic} igFirst={igFirst} />
           </div>
         )}
         {post.isOwner && <OwnerTools post={post} flash={flash} reload={load} onLink={() => askOwnerLink('tools')} onLook={() => setModal({ kind: 'look' })} />}
@@ -715,7 +732,7 @@ function PostPage() {
       })()}
       {modal?.kind === 'share' && (
         <Sheet title={post.isOwner ? '友だちにリンクを送ろう' : 'このポストをシェア'} onClose={() => setModal(null)}>
-          <SharePanel post={post} who={post.isOwner ? 'owner' : 'friend'} flash={flash} pic={pic} />
+          <SharePanel post={post} who={post.isOwner ? 'owner' : 'friend'} flash={flash} pic={pic} igFirst={post.isOwner && igFirst} />
         </Sheet>
       )}
       {modal?.kind === 'ownerlink' && (
@@ -744,22 +761,28 @@ function PostPage() {
 
 /**
  * Owner on a phone: sending the link stays in reach while looking over the cards.
- * Steps aside while the send card's own LINE button is on screen, so there are never two of them one over the other.
+ * Steps aside while the send card's own main button is on screen, so there are never two of them one over the other.
  */
-function OwnerBar({ onLine, onMore }: { onLine: () => void; onMore: () => void }) {
+function OwnerBar({ igFirst, onLine, onInstagram, onMore }: { igFirst: boolean; onLine: () => void; onInstagram: () => void; onMore: () => void }) {
   const [aside, setAside] = useState(true)
   useEffect(() => {
-    const el = document.querySelector('.send-card .send-line')
+    const el = document.querySelector('.send-card .send-main')
     if (!el || !('IntersectionObserver' in window)) return setAside(false)
     const io = new IntersectionObserver(([e]) => setAside(e.isIntersecting))
     io.observe(el)
     return () => io.disconnect()
-  }, [])
+  }, [igFirst])
   return (
     <div className={`cal-actions owner-bar${aside ? ' aside' : ''}`} aria-hidden={aside}>
-      <button type="button" className="btn btn-green" tabIndex={aside ? -1 : 0} onClick={onLine}>
-        <span className="sh-ic">{ShareIcon.line}</span>LINEで送る
-      </button>
+      {igFirst ? (
+        <button type="button" className="btn btn-ig" tabIndex={aside ? -1 : 0} onClick={onInstagram}>
+          <span className="sh-ic">{ShareIcon.instagram}</span>Instagramで送る
+        </button>
+      ) : (
+        <button type="button" className="btn btn-green" tabIndex={aside ? -1 : 0} onClick={onLine}>
+          <span className="sh-ic">{ShareIcon.line}</span>LINEで送る
+        </button>
+      )}
       <button type="button" className="btn btn-gold" tabIndex={aside ? -1 : 0} onClick={onMore}>
         ほかのSNS
       </button>
@@ -862,7 +885,7 @@ function ResendNotice({ post }: { post: Post }) {
 const GOALS = [5, 10, 20, 30, 50, 100]
 
 /** Heading of the owner's send card before New Year: send to group chats first, then how many cards to the next round number. */
-function SendGoal({ count, theme, onLook, groups }: { count: number; theme: string; onLook: () => void; groups?: boolean }) {
+function SendGoal({ count, theme, onLook, groups, igFirst }: { count: number; theme: string; onLook: () => void; groups?: boolean; igFirst?: boolean }) {
   const goal = GOALS.find((g) => g > count)
   const next = REWARD_THEMES.find((r) => r.at > count)
   // Letters are coming in: ask for another group chat by name, and keep the count to the next goal underneath.
@@ -872,14 +895,14 @@ function SendGoal({ count, theme, onLook, groups }: { count: number; theme: stri
     <div className="send-goal">
       <h2>
         {more ? 'ほかのグループにも送ってみる？'
-          : count === 0 ? (groups ? 'どのグループに送る？' : 'まずはグループLINEに送ろう')
+          : count === 0 ? (igFirst ? 'まずはInstagramで送ろう' : groups ? 'どのグループに送る？' : 'まずはグループLINEに送ろう')
           : <>{goal}通まで あと<b>{goal! - count}</b>通</>}
       </h2>
       <p className="muted-light">
         {more
           ? <>もう<b>{count}</b>通 届いています。{goal ? `${goal}通まで あと${goal - count}通。` : ''}まだ送っていないグループはありませんか？</>
           : count === 0
-            ? '1人ずつ送るより、グループに貼るほうがたくさん届きます。'
+            ? igFirst ? 'DMのグループやストーリーにリンクを貼ると、たくさん届きます。' : '1人ずつ送るより、グループに貼るほうがたくさん届きます。'
             : next && next.at === goal
               ? `${goal}通とどくと、ポストを「${next.label}」に着せかえられます。`
               : 'まだ送っていないグループや友だちにも、リンクを送ってみよう。'}
@@ -1156,7 +1179,6 @@ function ReplyPrompt({
           {letter.opened ? '見る' : '書き直す'}
         </button>
       </div>
-      <KujiCard post={post} />
       <div className="notice reply-prompt" id="reply">
         {mine ? (
           <>
@@ -1189,6 +1211,8 @@ function ReplyPrompt({
           </>
         )}
       </div>
+      {/* Under the invitation: nearly everyone who makes a post after writing does so within two minutes, so the fortune mustn't come first. */}
+      <KujiCard post={post} />
     </>
   )
 }

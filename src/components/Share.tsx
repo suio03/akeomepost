@@ -233,10 +233,12 @@ export function PicViewer({ shown, post, onClose }: { shown: Shown; post: { id: 
  * no one; TikTok is left to the share sheet and the story picture.
  * `who` is 'owner' or 'friend'; friends get the same buttons without the story picture's sales pitch.
  * `group`: the LINE button names group chats, where one message reaches many friends.
+ * `igFirst`: Instagram is the big button and LINE the first tile, for owners in Instagram's own browser. On 2026-12-25
+ * 4 of the 9 people who made a post there sent it to no one, against none of the 8 elsewhere.
  */
 export function SharePanel({
-  post, who, flash, pic, compact, group,
-}: { post: SharePost; who: 'owner' | 'friend'; flash: (t: string) => void; pic: ReturnType<typeof useSharePic>; compact?: boolean; group?: boolean }) {
+  post, who, flash, pic, compact, group, igFirst,
+}: { post: SharePost; who: 'owner' | 'friend'; flash: (t: string) => void; pic: ReturnType<typeof useSharePic>; compact?: boolean; group?: boolean; igFirst?: boolean }) {
   const link = (via: string) => shareUrl(post.id, via, who)
   const text = who === 'owner' ? inviteText(post) : isUnlocked(post.season) ? `${post.name}に年賀状を届けよう📮 元旦を過ぎても、まだ間に合います` : `${post.name}に年賀状を届けよう📮 元旦まで封をしたまま届くポストです`
   const [canNative, setCanNative] = useState(false)
@@ -256,16 +258,42 @@ export function SharePanel({
     if (ok) setIgCopied(true)
     else pic.share('invite', 'instagram', who)
   }
+  const line = () => {
+    track('link_shared', { from, via: 'line', letters })
+    openOut(lineHref(text, link('line')))
+  }
+  const copied = igCopied && (
+    <div className="send-ig" role="status">
+      <b>リンクをコピーしました</b>
+      <p>InstagramのDMか、ストーリーのリンクスタンプに貼ってね。</p>
+      <button type="button" className="btn btn-ghost btn-small" onClick={() => pic.share('invite', 'instagram', who)} disabled={pic.busy === 'invite'}>
+        ストーリー用の画像もつくる
+      </button>
+    </div>
+  )
   return (
     <div className={`send-panel${compact ? ' compact' : ''}`}>
-      <button type="button" className="btn btn-green send-line" onClick={() => { track('link_shared', { from, via: 'line', letters }); openOut(lineHref(text, link('line'))) }}>
-        <span className="sh-ic">{I.line}</span>
-        {group ? 'LINEのグループに送る' : 'LINEで送る'}
-      </button>
-      <div className="send-grid">
-        <button type="button" className="send-tile t-ig" onPointerEnter={() => pic.prepare('invite')} onClick={instagram}>
-          <span className="sh-ic">{I.instagram}</span>Instagram
+      {igFirst ? (
+        <button type="button" className="btn btn-ig send-main" onPointerEnter={() => pic.prepare('invite')} onClick={instagram}>
+          <span className="sh-ic">{I.instagram}</span>Instagramで送る
         </button>
+      ) : (
+        <button type="button" className="btn btn-green send-main" onClick={line}>
+          <span className="sh-ic">{I.line}</span>
+          {group ? 'LINEのグループに送る' : 'LINEで送る'}
+        </button>
+      )}
+      {igFirst && copied}
+      <div className="send-grid">
+        {igFirst ? (
+          <button type="button" className="send-tile t-line" onClick={line}>
+            <span className="sh-ic">{I.line}</span>LINE
+          </button>
+        ) : (
+          <button type="button" className="send-tile t-ig" onPointerEnter={() => pic.prepare('invite')} onClick={instagram}>
+            <span className="sh-ic">{I.instagram}</span>Instagram
+          </button>
+        )}
         <button type="button" className="send-tile t-copy" onClick={copy}>
           <span className="sh-ic">{I.link}</span>コピー
         </button>
@@ -287,15 +315,7 @@ export function SharePanel({
           <span className="sh-ic">{I.x}</span>X
         </button>
       </div>
-      {igCopied && (
-        <div className="send-ig" role="status">
-          <b>リンクをコピーしました</b>
-          <p>InstagramのDMか、ストーリーのリンクスタンプに貼ってね。</p>
-          <button type="button" className="btn btn-ghost btn-small" onClick={() => pic.share('invite', 'instagram', who)} disabled={pic.busy === 'invite'}>
-            ストーリー用の画像もつくる
-          </button>
-        </div>
-      )}
+      {!igFirst && copied}
       {pic.busy === 'invite' && <p className="send-note">画像をつくっています…</p>}
       <p className="send-code">
         <span>コード</span>
