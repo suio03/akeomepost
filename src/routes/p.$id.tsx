@@ -1846,8 +1846,9 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
             </label>
             <div className="wm-card-foot">
               <span className="wm-nenga" aria-hidden="true">年賀</span>
-              <label className={`wm-from${missing === 'from' ? ' wm-missing' : ''}`}>
+              <label className={`wm-from${from.trim() ? '' : ' wm-blank'}${missing === 'from' ? ' wm-missing' : ''}`}>
                 <span>差出人</span>
+                {!from.trim() && <span className="wm-need">必須</span>}
                 <input
                   ref={fromEl}
                   value={from}
