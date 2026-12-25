@@ -46,6 +46,7 @@ type Modal =
   | { kind: 'open'; letter: Opened }
   | { kind: 'report' }
   | { kind: 'share' }
+  | { kind: 'ownerlink' }
   | { kind: 'look' }
   | { kind: 'qa' }
   | { kind: 'reward'; id: string }
@@ -202,6 +203,10 @@ function PostPage() {
     }
     markSeen(post.id, { letter: Math.max(0, ...post.letters.map((l) => l.id)), kanji: votes, cheers: post.cheers })
   }, [post])
+  const askOwnerLink = (from: string) => {
+    track('owner_link_asked', { from })
+    setModal({ kind: 'ownerlink' })
+  }
   const jump = (sel: string) => document.querySelector(sel)?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' })
 
   async function wear(theme: string, from: string) {
@@ -458,7 +463,7 @@ function PostPage() {
         )}
 
         {/* Under the send buttons: a new owner's first screen is for sending the link, not for a warning. */}
-        {post.isOwner && inApp && <InAppNotice app={inApp} id={post.id} flash={flash} />}
+        {post.isOwner && inApp && <InAppNotice app={inApp} id={post.id} onLink={() => askOwnerLink('inapp')} />}
 
         {post.isOwner && !inApp && search.new && count === 0 && (
           <div className="notice onboard">
@@ -470,8 +475,8 @@ function PostPage() {
               <button type="button" className="btn btn-gold btn-small" onClick={() => keepOnLine(post, 'onboard')}>
                 自分のLINEに送る
               </button>
-              <button type="button" className="btn btn-ghost btn-small" onClick={() => copyOwner(post.id, flash)}>
-                コピーする
+              <button type="button" className="btn-link" onClick={() => askOwnerLink('onboard')}>
+                自分用にコピー
               </button>
             </div>
           </div>
@@ -602,7 +607,7 @@ function PostPage() {
             <SharePanel post={post} who="owner" flash={flash} pic={pic} />
           </div>
         )}
-        {post.isOwner && <OwnerTools post={post} flash={flash} reload={load} onLook={() => setModal({ kind: 'look' })} />}
+        {post.isOwner && <OwnerTools post={post} flash={flash} reload={load} onLink={() => askOwnerLink('tools')} onLook={() => setModal({ kind: 'look' })} />}
 
         {!post.isOwner && (
           <div id="own" style={{ maxWidth: 520, margin: '40px auto 0' }}>
@@ -711,6 +716,24 @@ function PostPage() {
       {modal?.kind === 'share' && (
         <Sheet title={post.isOwner ? '友だちにリンクを送ろう' : 'このポストをシェア'} onClose={() => setModal(null)}>
           <SharePanel post={post} who={post.isOwner ? 'owner' : 'friend'} flash={flash} pic={pic} />
+        </Sheet>
+      )}
+      {modal?.kind === 'ownerlink' && (
+        <Sheet title="友だちに送るリンクではありません" onClose={() => setModal(null)}>
+          <p className="muted look-note">
+            持ち主用リンクは、<b>あなた専用の鍵</b>です。受け取った人は年賀状を書けず、かわりにあなたの年賀状を開けたり、ポストを削除したりできてしまいます。
+          </p>
+          <button
+            type="button"
+            className="btn btn-red"
+            style={{ width: '100%' }}
+            onClick={() => { track('owner_link_to_friends'); pic.prepare('invite'); setModal({ kind: 'share' }) }}
+          >
+            友だちに送るリンクはこちら
+          </button>
+          <button type="button" className="btn-link reward-later" onClick={() => { copyOwner(post.id, flash); setModal(null) }}>
+            自分用にコピーする
+          </button>
         </Sheet>
       )}
       {pic.shown && <PicViewer shown={pic.shown} post={post} onClose={pic.close} />}
@@ -1503,10 +1526,11 @@ function keepOnLine(post: { id: string; name: string; season: number }, from: st
     ownerUrl(post.id, k),
   ))
 }
+/** Only from the sheet that says what this link is: owners took it for the invitation and sent it to their friends (2026-12-25). */
 function copyOwner(id: string, flash: (t: string) => void) {
   const k = ownerKey(id)
   if (!k) return
-  copyText(ownerUrl(id, k)).then(() => flash('持ち主用リンクをコピーしました。人には送らないでね。'))
+  copyText(ownerUrl(id, k)).then(() => flash('自分用のリンクをコピーしました。友だちには送らないでね。'))
   track('owner_link_copied')
 }
 
@@ -1514,14 +1538,14 @@ function copyOwner(id: string, flash: (t: string) => void) {
  * Inside LINE, Instagram or TikTok the page has its own storage: the post is remembered only in that app.
  * Ask the owner to keep the owner link, and from LINE offer to reopen it in the phone's browser.
  */
-function InAppNotice({ app, id, flash }: { app: Exclude<InApp, null>; id: string; flash: (t: string) => void }) {
+function InAppNotice({ app, id, onLink }: { app: Exclude<InApp, null>; id: string; onLink: () => void }) {
   const k = ownerKey(id)
   if (!k) return null
   return (
     <div className="notice inapp">
       <h2>{IN_APP_NAME[app]}の中で開いています</h2>
       <p>
-        このままだと、ポストは{IN_APP_NAME[app]}の中にだけ記憶されます。Safari・Chromeでも開けるように、持ち主用リンクを保存しておこう。
+        このままだと、ポストは{IN_APP_NAME[app]}の中にだけ記憶されます。Safari・Chromeでも開けるように、自分用のリンク（持ち主用リンク）を保存しておこう。<b>友だちには送らないでね。</b>
       </p>
       <div className="row">
         {app === 'line' && (
@@ -1529,27 +1553,27 @@ function InAppNotice({ app, id, flash }: { app: Exclude<InApp, null>; id: string
             ブラウザで開く
           </a>
         )}
-        <button type="button" className="btn btn-ghost btn-small" onClick={() => copyOwner(id, flash)}>
-          持ち主用リンクをコピー
+        <button type="button" className="btn-link" onClick={onLink}>
+          自分用のリンクを保存
         </button>
       </div>
     </div>
   )
 }
 
-function OwnerTools({ post, flash, reload, onLook }: { post: Post; flash: (t: string) => void; reload: () => void; onLook: () => void }) {
+function OwnerTools({ post, flash, reload, onLink, onLook }: { post: Post; flash: (t: string) => void; reload: () => void; onLink: () => void; onLook: () => void }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const k = ownerKey(post.id)!
   const hasLetters = post.letters.some((l) => l.opened)
   return (
     <div className="owner-tools">
-      <h2>持ち主用リンク</h2>
+      <h2>持ち主用リンク（自分専用）</h2>
       <p>
         <b>別のスマホやパソコン、LINEアプリの中で開くとき</b>に使います。このリンクがあれば誰でも年賀状を開けてしまうので、人には送らないでください。
       </p>
       <div className="row">
-        <button className="btn btn-gold btn-small" onClick={() => copyOwner(post.id, flash)}>
-          持ち主用リンクをコピー
+        <button className="btn btn-ghost btn-small" onClick={onLink}>
+          自分用のリンクを保存
         </button>
       </div>
       <details className="owner-more">

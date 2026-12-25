@@ -556,6 +556,7 @@ section.block { padding: 80px 0 0; }
 .reward-step.open { border-style: solid; border-color: rgba(255, 255, 255, 0.55); }
 .reward-step.open small { color: var(--kin-2); opacity: 1; font-weight: 700; }
 .look-note { margin: 0 0 14px; font-size: 0.88rem; }
+.look-note b { color: var(--ink); }
 .look-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 8px; }
 .look-opt { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px; border: 2px solid transparent; border-radius: 14px; background: none; color: var(--ink); font: inherit; cursor: pointer; line-height: 1.3; }
 .look-opt .swatch { width: 46px; height: 46px; margin-bottom: 3px; }
@@ -715,7 +716,9 @@ section.block { padding: 80px 0 0; }
 .reply-btn { display: inline-flex; margin-top: 12px; }
 .notice.inapp { text-align: left; border: 3px solid var(--kin, #ebb84a); }
 .notice.inapp p { color: var(--muted); font-size: 0.92rem; margin: 0 0 12px; }
-.notice.inapp .row { display: flex; gap: 10px; flex-wrap: wrap; }
+.notice.inapp p b { color: var(--ink); }
+.notice.inapp .row { display: flex; gap: 10px 16px; flex-wrap: wrap; align-items: center; }
+.notice.inapp .btn-link, .notice.onboard .btn-link { min-height: 40px; font-size: 0.9rem; }
 .owner-more { margin-top: 18px; border-top: 1px dashed var(--line); padding-top: 12px; }
 .owner-more summary { cursor: pointer; font-weight: 700; color: var(--ink); }
 
