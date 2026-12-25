@@ -32,6 +32,8 @@ type Post = {
   id: string; name: string; theme: string; season: number; closed: boolean; isOwner: boolean
   /** When the post was made (ms); given to the owner only. */
   createdAt: number | null
+  /** Friends only: how many others who wrote here made a post of their own; 0 when fewer than 3. */
+  peers: number
   unlockAt: number; seasonEnd: number; now: number
   letters: Letter[]; myLetter: MyLetter | null
   /** 絵馬 and ことしの一字: see YearCards. */
@@ -91,7 +93,7 @@ function useNarrow() {
   return narrow
 }
 const NO_POST: Post = {
-  id: '', name: '', theme: 'frost', season: 0, closed: false, isOwner: false, createdAt: null, unlockAt: 0, seasonEnd: 0, now: 0, letters: [], myLetter: null,
+  id: '', name: '', theme: 'frost', season: 0, closed: false, isOwner: false, createdAt: null, peers: 0, unlockAt: 0, seasonEnd: 0, now: 0, letters: [], myLetter: null,
   wish: null, cheers: 0, cheered: false, kanji: [], myKanji: null, gift: null,
 }
 
@@ -507,6 +509,7 @@ function PostPage() {
         )}
 
         {post.isOwner && <OwnerReplies postId={post.id} letters={post.letters} />}
+        {post.isOwner && Date.now() < matsuEnd(post.season) && <ReplyAsk post={post} igFirst={igFirst} flash={flash} />}
 
         <Cabinet
           plaque={`${post.season}年 元旦`}
@@ -1127,6 +1130,11 @@ function ReplyPrompt({
     setMine(latest ? { id: latest[0], k: latest[1].k, name: latest[1].name } : null)
   }, [post.id])
 
+  const proof = !letter.replyPost && !mine && post.peers > 0
+  useEffect(() => {
+    if (proof && justWrote) track('peers_shown', { n: post.peers })
+  }, [proof, justWrote, post.peers])
+
   const unlocked = isUnlocked(post.season)
   const sealed = unlocked
     ? 'ポストの持ち主がすぐに開けられます。開封されるまでは書き直せます。'
@@ -1195,6 +1203,9 @@ function ReplyPrompt({
           </>
         ) : (
           <>
+            {proof && (
+              <p className="invite-peers">ここに年賀状を書いた友だちのうち、<b>{post.peers}人</b>が自分のポストをつくりました</p>
+            )}
             <h2 className="invite-title">{letter.from}さんにも、<br />年賀状が届くポストを</h2>
             <p className="invite-why">
               つくると<b>{who}</b>に知らせが届いて、<b>返事の年賀状</b>をもらえます。
@@ -1533,6 +1544,54 @@ function OwnerReplies({ postId, letters }: { postId: string; letters: Letter[] }
           </li>
         ))}
       </ul>
+    </div>
+  )
+}
+
+/**
+ * Owner: most friends who write have no post, so there is nowhere to write back to. The owner asks them for one in their
+ * own words, in the group the link went to; the link opens this post, where the form is right under the friend's letter.
+ */
+const REPLY_ASK = '年賀状を書いてくれてありがとう📮 返事を書きたいので、自分のポストもつくってね。このリンクからつくれます（10秒・登録なし）'
+
+function ReplyAsk({ post, igFirst, flash }: { post: Post; igFirst: boolean; flash: (t: string) => void }) {
+  const waiting = post.letters.filter((l) => !l.mine && !l.replyPost).length
+  const letters = lettersStep(post.letters.length)
+  const shown = waiting > 0
+  useEffect(() => {
+    if (shown) track('reply_ask_shown', { waiting: lettersStep(waiting) })
+    // Once per visit: a letter arriving meanwhile isn't another showing.
+  }, [shown, post.id])
+  if (!shown) return null
+  const url = (via: string) => `${shareUrl(post.id, via, 'owner')}&utm_campaign=reply_ask`
+  const copy = async (via: 'instagram' | 'copy') => {
+    const ok = await copyText(`${REPLY_ASK}\n${url(via)}`)
+    if (via === 'copy') track('link_copied', { from: 'reply_ask', letters })
+    else track('link_shared', { from: 'reply_ask', via, letters })
+    flash(ok ? 'メッセージをコピーしました。DMやグループに貼ってね' : 'コピーできませんでした')
+  }
+  return (
+    <div className="notice reply-ask">
+      <h2>年賀状をくれた人に、<br />返事を書こう</h2>
+      <p>
+        まだポストがない友だちが<b>{waiting}人</b>います。ポストをつくってもらうと、あなたから返事の年賀状を届けられます。
+      </p>
+      <div className="row">
+        {igFirst ? (
+          <button type="button" className="btn btn-ig" onClick={() => copy('instagram')}>
+            <span className="sh-ic">{ShareIcon.instagram}</span>Instagramでお願いする
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-green"
+            onClick={() => { track('link_shared', { from: 'reply_ask', via: 'line', letters }); openOut(lineHref(REPLY_ASK, url('line'))) }}
+          >
+            <span className="sh-ic">{ShareIcon.line}</span>LINEでお願いする
+          </button>
+        )}
+        <button type="button" className="btn-link" onClick={() => copy('copy')}>メッセージをコピー</button>
+      </div>
     </div>
   )
 }

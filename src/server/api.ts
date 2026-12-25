@@ -179,6 +179,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       ).bind(writerHash, ...ids).all<{ post_id: string }>()
       for (const x of r.results) replied.add(x.post_id)
     }
+    // Friends: how many others who wrote here have a post of their own. Only a number, and none below 3, so it points at no one.
+    const others = new Set(list.filter((l) => l !== mine && l.reply_post).map((l) => l.reply_post)).size
     // One-tap answers: the characters chosen for the owner's year, and cheers for the wish.
     const taps = (await env.DB.prepare(
       'SELECT kind, value, COUNT(*) n, SUM(writer_hash = ?) mine FROM taps WHERE post_id = ? GROUP BY kind, value',
@@ -189,6 +191,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       id: post.id, name: post.name, theme: post.theme, season: post.season, closed: !!post.closed, isOwner,
       // For the owner only: when the post was made (the 投函-button notice goes to posts made before the fix).
       createdAt: isOwner ? post.created_at : null,
+      peers: !isOwner && others >= 3 ? others : 0,
       wish: post.wish, cheers: post.wish ? (cheer?.n ?? 0) : 0, cheered: !!post.wish && !!cheer?.mine,
       kanji: kanji.map((t) => ({ k: t.value, n: t.n })), myKanji: kanji.find((t) => t.mine)?.value ?? null,
       unlockAt: unlockAt(post.season), seasonEnd: seasonEnd(post.season), now: Date.now(),
