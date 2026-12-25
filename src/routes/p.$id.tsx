@@ -9,7 +9,7 @@ import { CreateForm, SWATCH } from '../components/CreateForm'
 import { Questions } from '../components/Questions'
 import { YearCards } from '../components/YearCards'
 import { type Kuji, drawKuji, kujiOf, kujiText } from '../lib/kuji'
-import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, StorySheet, copyText, igUrl, inviteText, lineHref, openOut, usePics, useSharePic, xHref, lettersStep } from '../components/Share'
+import { DmSheet, PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, StorySheet, copyText, igUrl, inviteText, lineHref, openOut, usePics, useSharePic, xHref, lettersStep } from '../components/Share'
 import {
   ApiError, ERRORS, markRewardSeen, markSeen, rewardSeen, seenOf, IN_APP_NAME, api, draftCameBack, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
   ownerUrl, postUrl, rememberOwned, savePictures, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, groupsSent, markGroupSent, resendDone, markResendDone, markLinkSent, markSendStep, sendStepDue, type InApp,
@@ -49,6 +49,7 @@ type Modal =
   | { kind: 'report' }
   | { kind: 'share' }
   | { kind: 'story'; from: string }
+  | { kind: 'dm'; copied: boolean }
   | { kind: 'ownerlink' }
   | { kind: 'look' }
   | { kind: 'qa' }
@@ -503,7 +504,7 @@ function PostPage() {
           <div className="send-card">
             <SendGoal count={count} theme={post.theme} onLook={() => setModal({ kind: 'look' })} groups={groupsOpen && !igFirst} igFirst={igFirst} />
             {groupsOpen && !igFirst && <GroupPicks post={post} sent={sentGroups} onSent={setSentGroups} />}
-            <SharePanel post={post} who="owner" flash={flash} pic={pic} group igFirst={igFirst} onStory={() => setModal({ kind: 'story', from: 'owner' })} />
+            <SharePanel post={post} who="owner" flash={flash} pic={pic} group igFirst={igFirst} onStory={() => setModal({ kind: 'story', from: 'owner' })} onDm={(copied) => setModal({ kind: 'dm', copied })} />
             {/* These all open LINE, so in Instagram's browser they come after its own button. */}
             {groupsOpen && igFirst && (
               <div className="grp-after">
@@ -659,7 +660,7 @@ function PostPage() {
           <div className="send-card">
             <h2>1月7日までは、まだ間に合います</h2>
             <p className="muted" style={{ color: 'rgba(255,255,255,0.78)' }}>松の内のあいだは年賀状。まだ書いていない友だちにもリンクを送ろう。届いた年賀状はすぐ開けられます。</p>
-            <SharePanel post={post} who="owner" flash={flash} pic={pic} igFirst={igFirst} onStory={() => setModal({ kind: 'story', from: 'owner' })} />
+            <SharePanel post={post} who="owner" flash={flash} pic={pic} igFirst={igFirst} onStory={() => setModal({ kind: 'story', from: 'owner' })} onDm={(copied) => setModal({ kind: 'dm', copied })} />
           </div>
         )}
         {post.isOwner && <OwnerTools post={post} flash={flash} reload={load} onLink={() => askOwnerLink('tools')} onLook={() => setModal({ kind: 'look' })} />}
@@ -770,9 +771,10 @@ function PostPage() {
       })()}
       {modal?.kind === 'share' && (
         <Sheet title={post.isOwner ? '友だちにリンクを送ろう' : 'このポストをシェア'} onClose={() => setModal(null)}>
-          <SharePanel post={post} who={post.isOwner ? 'owner' : 'friend'} flash={flash} pic={pic} igFirst={post.isOwner && igFirst} onStory={post.isOwner ? () => setModal({ kind: 'story', from: 'owner' }) : undefined} />
+          <SharePanel post={post} who={post.isOwner ? 'owner' : 'friend'} flash={flash} pic={pic} igFirst={post.isOwner && igFirst} onStory={post.isOwner ? () => setModal({ kind: 'story', from: 'owner' }) : undefined} onDm={post.isOwner ? (copied) => setModal({ kind: 'dm', copied }) : undefined} />
         </Sheet>
       )}
+      {modal?.kind === 'dm' && <DmSheet post={post} copied={modal.copied} onClose={() => setModal(null)} />}
       {modal?.kind === 'story' && <StorySheet post={post} from={modal.from} pic={pic} onClose={() => setModal(null)} />}
       {modal?.kind === 'ownerlink' && (
         <Sheet title="友だちに送るリンクではありません" onClose={() => setModal(null)}>

@@ -242,10 +242,12 @@ export function PicViewer({ shown, post, onClose }: { shown: Shown; post: { id: 
  * 4 of the 9 people who made a post there sent it to no one, against none of the 8 elsewhere.
  * `onStory`: opens StorySheet. Owners get it as a button of its own, and the Instagram tile is then for DMs only: up to
  * 2026-12-25, 17 of 38 posts drew 225 of the 254 visits from Instagram, i.e. links put where many friends see them.
+ * `onDm`: opens DmSheet, told whether the link was copied. With only a note under the tiles, one owner tapped DM 26 times
+ * in 16 seconds.
  */
 export function SharePanel({
-  post, who, flash, pic, compact, group, igFirst, onStory,
-}: { post: SharePost; who: 'owner' | 'friend'; flash: (t: string) => void; pic: ReturnType<typeof useSharePic>; compact?: boolean; group?: boolean; igFirst?: boolean; onStory?: () => void }) {
+  post, who, flash, pic, compact, group, igFirst, onStory, onDm,
+}: { post: SharePost; who: 'owner' | 'friend'; flash: (t: string) => void; pic: ReturnType<typeof useSharePic>; compact?: boolean; group?: boolean; igFirst?: boolean; onStory?: () => void; onDm?: (copied: boolean) => void }) {
   const link = (via: string) => shareUrl(post.id, via, who)
   const text = who === 'owner' ? inviteText(post) : isUnlocked(post.season) ? `${post.name}に年賀状を届けよう📮 元旦を過ぎても、まだ間に合います` : `${post.name}に年賀状を届けよう📮 元旦まで封をしたまま届くポストです`
   const [canNative, setCanNative] = useState(false)
@@ -260,10 +262,22 @@ export function SharePanel({
     track('link_copied', { from, letters })
     flash(who === 'owner' ? 'リンクをコピーしました。グループに貼りつけよう！' : 'リンクをコピーしました')
   }
+  const copying = useRef(false)
+  const dm = async () => {
+    if (copying.current) return
+    copying.current = true
+    const ok = await copyText(igUrl(post.id, 'dm'))
+    copying.current = false
+    if (ok) {
+      track('link_shared', { from, via: 'instagram', to: 'dm', letters })
+      sent()
+    }
+    onDm?.(ok)
+  }
   const instagram = async () => {
     pic.prepare('invite')
-    const ok = await copyText(onStory ? igUrl(post.id, 'dm') : link('instagram'))
-    track('link_shared', { from, via: 'instagram', letters, ...(onStory ? { to: 'dm' } : {}) })
+    const ok = await copyText(link('instagram'))
+    track('link_shared', { from, via: 'instagram', letters })
     sent()
     if (ok) setIgCopied(true)
     else pic.share('invite', 'instagram', who)
@@ -276,12 +290,10 @@ export function SharePanel({
   const copied = igCopied && (
     <div className="send-ig" role="status">
       <b>リンクをコピーしました</b>
-      <p>{onStory ? 'InstagramのDMやグループに貼って送ってね。' : 'InstagramのDMか、ストーリーのリンクスタンプに貼ってね。'}</p>
-      {!onStory && (
-        <button type="button" className="btn btn-ghost btn-small" onClick={() => pic.share('invite', 'instagram', who)} disabled={pic.busy === 'invite'}>
-          ストーリー用の画像もつくる
-        </button>
-      )}
+      <p>InstagramのDMか、ストーリーのリンクスタンプに貼ってね。</p>
+      <button type="button" className="btn btn-ghost btn-small" onClick={() => pic.share('invite', 'instagram', who)} disabled={pic.busy === 'invite'}>
+        ストーリー用の画像もつくる
+      </button>
     </div>
   )
   const story = onStory && (
@@ -310,8 +322,8 @@ export function SharePanel({
           </button>
         )}
         {(!igFirst || story) && (
-          <button type="button" className="send-tile t-ig" onPointerEnter={() => pic.prepare('invite')} onClick={instagram}>
-            <span className="sh-ic">{I.instagram}</span>{story ? 'DM' : 'Instagram'}
+          <button type="button" className="send-tile t-ig" onPointerEnter={onDm ? undefined : () => pic.prepare('invite')} onClick={onDm ? dm : instagram}>
+            <span className="sh-ic">{I.instagram}</span>{onDm ? 'DM' : 'Instagram'}
           </button>
         )}
         <button type="button" className="send-tile t-copy" onClick={copy}>
@@ -336,7 +348,7 @@ export function SharePanel({
           <span className="sh-ic">{I.x}</span>X
         </button>
       </div>
-      {(!igFirst || story) && copied}
+      {!igFirst && copied}
       {pic.busy === 'invite' && <p className="send-note">画像をつくっています…</p>}
       <p className="send-code">
         <span>コード</span>
@@ -365,6 +377,38 @@ export function Sheet({ title, children, onClose }: { title: string; children: R
         {children}
       </div>
     </div>
+  )
+}
+
+/**
+ * After the DM tile: says the link is copied and where to paste it. `copied` is false when the browser refused; the link
+ * is then shown for a long press. Inside Instagram there is no app to open: the DMs are behind this browser.
+ */
+export function DmSheet({ post, copied, onClose }: { post: SharePost; copied: boolean; onClose: () => void }) {
+  const [inside, setInside] = useState(false)
+  useEffect(() => setInside(inAppBrowser() === 'instagram'), [])
+  const url = igUrl(post.id, 'dm')
+  return (
+    <Sheet title={copied ? '✓ コピーしました' : 'リンクをコピーしてね'} onClose={onClose}>
+      {!copied && <p className="story-link" role="status">長押しでコピーしてね<br /><span>{url}</span></p>}
+      <ol className="step-how dm-how">
+        <li>{inside ? <>この画面を閉じて、Instagramの<b>DM</b>を開く</> : <>Instagramの<b>DM</b>を開く</>}</li>
+        <li>友だちやグループをえらぶ</li>
+        <li>入力らんを<b>長押し</b>して、<b>貼りつけて送る</b></li>
+      </ol>
+      {!inside && (
+        <button
+          type="button"
+          className="btn btn-ig dm-open"
+          onClick={() => {
+            track('dm_app_opened', { letters: lettersStep(post.letters.length) })
+            openOut('https://www.instagram.com/direct/inbox/')
+          }}
+        >
+          <span className="sh-ic">{I.instagram}</span>Instagramを開く
+        </button>
+      )}
+    </Sheet>
   )
 }
 

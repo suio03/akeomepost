@@ -635,6 +635,8 @@ section.block { padding: 80px 0 0; }
 .story-steps .btn-ghost, .step-foot .step-dm { color: var(--navy, #22355e); border-color: rgba(34, 53, 94, 0.35); background: #fff; }
 .story-link { display: block; margin-top: 8px; font-size: 0.75rem; overflow-wrap: anywhere; }
 .story-link span { user-select: all; -webkit-user-select: all; }
+.step-how.dm-how { max-width: none; margin: 14px 0; }
+.dm-open { width: 100%; }
 .story-note { margin: 14px 0 0; font-size: 0.85rem; color: var(--muted); text-align: center; }
 .step-foot .step-dm { width: 100%; margin-top: 12px; }
 .send-code { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px 10px; font-size: 0.85rem; text-align: center; }
