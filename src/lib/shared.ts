@@ -10,6 +10,7 @@ export type ThemeId = (typeof THEMES)[number]['id']
 export const isTheme = (t: unknown): t is ThemeId => THEMES.some((x) => x.id === t)
 /** Looks an owner earns as letters arrive: the post can wear one once it holds `at` letters. Not offered when making a post. */
 export const REWARD_THEMES = [
+  { id: 'take', label: '竹', hint: '青竹のすがすがしい緑', at: 3 },
   { id: 'ume', label: '梅', hint: '紅梅のあかるい桃色', at: 5 },
   { id: 'kin', label: '金屏風', hint: '金箔のかがやき', at: 10 },
   { id: 'fuji', label: '赤富士', hint: '朝やけにそまる富士', at: 20 },

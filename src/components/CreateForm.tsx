@@ -8,6 +8,7 @@ export const SWATCH: Record<ThemeId | RewardId, { bg: string; r: string }> = {
   candy: { bg: '#c2421f', r: '#ebb84a' },
   pine: { bg: '#1f4035', r: '#ebb84a' },
   cocoa: { bg: '#e2c393', r: '#a8743c' },
+  take: { bg: '#5fbfa8', r: '#f4ffd9' },
   ume: { bg: '#d9648c', r: '#fff1f5' },
   kin: { bg: '#e0b445', r: '#fff6d6' },
   fuji: { bg: 'linear-gradient(#3a2f6e, #c84a34)', r: '#ffd9a0' },

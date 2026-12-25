@@ -1075,7 +1075,7 @@ function SendStep({ post, n, igFirst, pic, onStory, onClose }: { post: Post; n: 
 }
 
 /** Letter counts an owner is sent toward, one after the other. */
-const GOALS = [5, 10, 20, 30, 50, 100]
+const GOALS = [3, 5, 10, 20, 30, 50, 100]
 
 /** Heading of the owner's send card before New Year: send to group chats first, then how many cards to the next round number. */
 function SendGoal({ count, theme, onLook, groups, igFirst }: { count: number; theme: string; onLook: () => void; groups?: boolean; igFirst?: boolean }) {

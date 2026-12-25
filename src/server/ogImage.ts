@@ -14,6 +14,7 @@ const LOOKS: Record<string, Look> = {
   candy: { bg: ['#5a1012', '#9c2a22'], accent: '#f6d98a', card: '#fffaf6', wave: ['#4a0d0b', '#6e1a14'] },
   pine: { bg: ['#11261f', '#24493c'], accent: '#f6d98a', card: '#fdfcf6', wave: ['#0b1914', '#173329'] },
   cocoa: { bg: ['#2e2018', '#5a4030'], accent: '#f2cf91', card: '#fffaf0', wave: ['#22170f', '#3d2b1f'] },
+  take: { bg: ['#0f4540', '#1f7a70'], accent: '#eaf6c8', card: '#fbfff8', wave: ['#0b3531', '#175e56'] },
   ume: { bg: ['#4a1430', '#8a2f55'], accent: '#ffdce6', card: '#fffafb', wave: ['#3a0f26', '#6a2141'] },
   kin: { bg: ['#2b1e06', '#6b4e12'], accent: '#ffe9a8', card: '#fffdf2', wave: ['#201604', '#4a360c'] },
   fuji: { bg: ['#2b2456', '#a63a2a'], accent: '#ffd9a0', card: '#fffaf6', wave: ['#3a1730', '#7d2a26'] },
