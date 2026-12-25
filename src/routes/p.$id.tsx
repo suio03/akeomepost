@@ -12,7 +12,7 @@ import { type Kuji, drawKuji, kujiOf, kujiText } from '../lib/kuji'
 import { PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, copyText, inviteText, lineHref, openOut, usePics, useSharePic, xHref, lettersStep } from '../components/Share'
 import {
   ApiError, ERRORS, markRewardSeen, markSeen, rewardSeen, seenOf, IN_APP_NAME, api, draftCameBack, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
-  ownerUrl, postUrl, rememberOwned, savePictures, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, groupsSent, markGroupSent, resendDone, markResendDone, type InApp,
+  ownerUrl, postUrl, rememberOwned, savePictures, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, groupsSent, markGroupSent, resendDone, markResendDone, markLinkSent, markSendStep, sendStepDue, type InApp,
 } from '../lib/client'
 import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, REWARD_THEMES, THEMES, TONES, STICKERS, STICKER_ART, etoOf, faceOf, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
 import { prepareImage, type Prepared } from '../lib/compressImage'
@@ -52,6 +52,7 @@ type Modal =
   | { kind: 'look' }
   | { kind: 'qa' }
   | { kind: 'reward'; id: string }
+  | { kind: 'send'; n: 1 | 2 }
   | null
 
 export const Route = createFileRoute('/p/$id')({
@@ -186,6 +187,18 @@ function PostPage() {
     setModal({ kind: 'reward', id: top.id })
   }, [post?.id, post?.isOwner, post?.theme, held, modal])
 
+  // A new post goes straight to one full-screen step: send the link. Left unsent, it comes back once on a later visit.
+  const stepped = useRef('')
+  useEffect(() => {
+    if (!post?.isOwner || post.id !== id || post.gift || post.closed || unlocked || held > 0 || modal || stepped.current === id) return
+    stepped.current = id
+    const n = sendStepDue(id, !!search.new)
+    if (!n) return
+    markSendStep(id)
+    track('send_step_shown', { n })
+    setModal({ kind: 'send', n })
+  }, [post, id, unlocked, held, modal, search.new])
+
   // What arrived since the owner last looked at this post in this browser: shown for this visit, then counted as seen.
   const [news, setNews] = useState<{ ids: number[]; kanji: number; cheers: number } | null>(null)
   const newsFor = useRef('')
@@ -305,6 +318,7 @@ function PostPage() {
 
   const letterModals = (
     <>
+      {modal?.kind === 'send' && <SendStep post={post} n={modal.n} igFirst={igFirst} pic={pic} onClose={() => setModal(null)} />}
       {modal?.kind === 'write' && (
         <WriteModal
           post={post}
@@ -590,10 +604,11 @@ function PostPage() {
               pic.prepare('invite')
               const ok = await copyText(shareUrl(post.id, 'instagram', 'owner'))
               track('link_shared', { from: 'owner_bar', via: 'instagram', letters: lettersStep(count) })
+              markLinkSent(post.id)
               if (ok) flash('リンクをコピーしました。DMやストーリーに貼ってね')
               else pic.share('invite', 'instagram', 'owner')
             }}
-            onLine={() => { track('link_shared', { from: 'owner_bar', via: 'line', letters: lettersStep(count) }); openOut(lineHref(inviteText(post), shareUrl(post.id, 'line', 'owner'))) }}
+            onLine={() => { track('link_shared', { from: 'owner_bar', via: 'line', letters: lettersStep(count) }); markLinkSent(post.id); openOut(lineHref(inviteText(post), shareUrl(post.id, 'line', 'owner'))) }}
             onMore={() => { pic.prepare('invite'); setModal({ kind: 'share' }) }}
           />
         )}
@@ -815,6 +830,7 @@ function GroupPicks({ post, sent, onSent }: { post: Post; sent: string[]; onSent
     track('group_pick', { group: g, letters, again: sent.includes(g) ? 1 : 0 })
     track('link_shared', { from: 'group', via: 'line', letters })
     markGroupSent(post.id, g)
+    markLinkSent(post.id)
     onSent([...new Set([...sent, g])])
     openOut(lineHref(text, `${shareUrl(post.id, 'line', 'owner')}&utm_campaign=g_${g}`))
   }
@@ -879,6 +895,81 @@ function ResendNotice({ post }: { post: Post }) {
         <button type="button" className="btn btn-ghost btn-small" onClick={() => done(false)}>
           閉じる
         </button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Right after a post is made: one screen, one thing to do. Of the 191 posts up to 2026-12-25, 74% of those whose link was
+ * sent got a letter, against 9% of the rest; a third of all posts were never sent. Leaving is always one tap.
+ */
+function SendStep({ post, n, igFirst, pic, onClose }: { post: Post; n: 1 | 2; igFirst: boolean; pic: ReturnType<typeof useSharePic>; onClose: () => void }) {
+  const [copied, setCopied] = useState<'instagram' | 'copy' | null>(null)
+  const later = () => {
+    if (!copied) track('send_step_closed', { n })
+    onClose()
+  }
+  const esc = useRef(later)
+  esc.current = later
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && esc.current()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  const line = () => {
+    track('link_shared', { from: 'send_step', via: 'line', letters: '0' })
+    markLinkSent(post.id)
+    openOut(lineHref(inviteText(post), shareUrl(post.id, 'line', 'owner')))
+    onClose()
+  }
+  const instagram = async () => {
+    pic.prepare('invite')
+    const ok = await copyText(shareUrl(post.id, 'instagram', 'owner'))
+    track('link_shared', { from: 'send_step', via: 'instagram', letters: '0' })
+    markLinkSent(post.id)
+    if (ok) return setCopied('instagram')
+    onClose()
+    pic.share('invite', 'instagram', 'owner')
+  }
+  const copy = async () => {
+    if (!(await copyText(shareUrl(post.id, 'copy', 'owner')))) return
+    track('link_copied', { from: 'send_step', letters: '0' })
+    markLinkSent(post.id)
+    setCopied('copy')
+  }
+  return (
+    <div className="modal-back">
+      <div className="modal full send-step" role="dialog" aria-modal="true" aria-labelledby="send-step-t">
+        <button type="button" className="step-later" onClick={later}>{copied ? '閉じる' : 'あとで'}</button>
+        <div className="step-body">
+          <p className="step-tag">{n === 1 ? 'ポストができました' : 'まだ年賀状が届いていません'}</p>
+          <h2 id="send-step-t">{n === 1 ? <>あと<b>1</b>ステップ！<br />友だちに送ろう</> : <>友だちに<br />リンクを送ろう</>}</h2>
+          <p className="step-lead"><span>リンクを受け取った友だちが、</span><span>年賀状を書いてくれます。</span><span>送らないと、</span><span>ポストは空のままです。</span></p>
+          <MiniPost name={post.name} theme={post.theme} owner={null} plain />
+        </div>
+        <div className="step-foot">
+          {copied ? (
+            <div role="status">
+              <b className="step-done">リンクをコピーしました</b>
+              <p>{copied === 'instagram' ? 'InstagramのDMか、ストーリーのリンクスタンプに貼ってね。' : 'グループや友だちとのトークに貼ってね。'}</p>
+              <button type="button" className="btn btn-gold send-main" onClick={onClose}>ポストを見る</button>
+            </div>
+          ) : (
+            <>
+              {igFirst ? (
+                <button type="button" className="btn btn-ig send-main" onPointerEnter={() => pic.prepare('invite')} onClick={instagram}>
+                  <span className="sh-ic">{ShareIcon.instagram}</span>Instagramで送る
+                </button>
+              ) : (
+                <button type="button" className="btn btn-green send-main" onClick={line}>
+                  <span className="sh-ic">{ShareIcon.line}</span>LINEで送る
+                </button>
+              )}
+              <button type="button" className="btn-link step-copy" onClick={copy}>リンクをコピーする</button>
+            </>
+          )}
+        </div>
       </div>
     </div>
   )

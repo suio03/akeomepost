@@ -131,6 +131,31 @@ export function markGroupSent(id: string, g: string) {
   write('ap_groups', all)
 }
 
+/**
+ * The full-screen "send it to friends" step, per post: when it was shown (at most twice), and whether the owner has used
+ * any of the ways to send the link from this browser. A post with no record was made before the step existed.
+ */
+type SendStep = { shown: number[]; sent?: boolean }
+const sendSteps = () => read<Record<string, SendStep>>('ap_send_step', {})
+/** 1: just made. 2: back later with the link still unsent. 0: don't show it. A reload within 10 minutes is not "later". */
+export function sendStepDue(id: string, isNew: boolean): 0 | 1 | 2 {
+  const s = sendSteps()[id]
+  if (s?.sent) return 0
+  if (!s) return isNew ? 1 : 0
+  return s.shown.length === 1 && Date.now() - s.shown[0] > 600_000 ? 2 : 0
+}
+export function markSendStep(id: string) {
+  const all = sendSteps()
+  all[id] = { ...all[id], shown: [...(all[id]?.shown ?? []), Date.now()] }
+  write('ap_send_step', all)
+}
+export function markLinkSent(id: string) {
+  const all = sendSteps()
+  if (!all[id] || all[id].sent) return
+  all[id] = { ...all[id], sent: true }
+  write('ap_send_step', all)
+}
+
 /** The characters this browser already asked the owner to share, per post: one ask for each character that comes out on top. */
 export const kanjiNudged = (id: string) => read<Record<string, string[]>>('ap_kanji_nudge', {})[id] ?? []
 export function markKanjiNudged(id: string, k: string) {

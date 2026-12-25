@@ -5,7 +5,7 @@
 // Pictures go out through the phone's share sheet when it accepts files; otherwise (desktop, or in-app browsers that
 // can't share or download) the picture opens on screen to save with a long press.
 import { useEffect, useRef, useState } from 'react'
-import { inAppBrowser, shareUrl, track } from '../lib/client'
+import { inAppBrowser, markLinkSent, shareUrl, track } from '../lib/client'
 import { formatCode, isUnlocked, matsuEnd } from '../lib/shared'
 import { makeSharePic, type PicInput, type PicKind } from '../lib/sharePic'
 
@@ -246,8 +246,10 @@ export function SharePanel({
   useEffect(() => setCanNative(!!navigator.share && coarse()), [])
   const from = who
   const letters = lettersStep(post.letters.length)
+  const sent = () => { if (who === 'owner') markLinkSent(post.id) }
   const copy = async () => {
     await copyText(link('copy'))
+    sent()
     track('link_copied', { from, letters })
     flash(who === 'owner' ? 'リンクをコピーしました。グループに貼りつけよう！' : 'リンクをコピーしました')
   }
@@ -255,11 +257,13 @@ export function SharePanel({
     pic.prepare('invite')
     const ok = await copyText(link('instagram'))
     track('link_shared', { from, via: 'instagram', letters })
+    sent()
     if (ok) setIgCopied(true)
     else pic.share('invite', 'instagram', who)
   }
   const line = () => {
     track('link_shared', { from, via: 'line', letters })
+    sent()
     openOut(lineHref(text, link('line')))
   }
   const copied = igCopied && (
@@ -305,13 +309,14 @@ export function SharePanel({
               try {
                 await navigator.share({ title: 'あけおめポスト', text, url: link('sheet') })
                 track('link_shared', { from, via: 'native', letters })
+                sent()
               } catch {}
             }}
           >
             <span className="sh-ic">{I.more}</span>その他
           </button>
         )}
-        <button type="button" className="send-tile t-x" onClick={() => { track('link_shared', { from, via: 'x', letters }); openOut(xHref(who === 'owner' ? xInviteText(post) : text, link('x'))) }}>
+        <button type="button" className="send-tile t-x" onClick={() => { track('link_shared', { from, via: 'x', letters }); sent(); openOut(xHref(who === 'owner' ? xInviteText(post) : text, link('x'))) }}>
           <span className="sh-ic">{I.x}</span>X
         </button>
       </div>
