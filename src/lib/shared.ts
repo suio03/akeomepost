@@ -194,6 +194,8 @@ export const LIMITS = {
   /** 記念切手セット: payments started (see pass_orders). A shared network (a school, a phone carrier) has many buyers. */
   payTriesPerWriterPerDay: 8,
   payTriesPerIpPerDay: 40,
+  /** 復元コード: how many other browsers one bought set can be taken to. */
+  passRestores: 5,
   /** One picture per letter, at most this big after the browser shrinks it. */
   imageBytes: 3_000_000,
   imageEdge: 2560,

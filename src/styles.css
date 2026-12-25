@@ -1494,6 +1494,15 @@ a.gift-entry { text-decoration: none; }
 .kinen-grid button img { width: 100%; height: auto; }
 .kinen-grid button[aria-pressed='true'] { outline: 3px solid var(--shu); outline-offset: 2px; transform: scale(1.06); }
 .kinen .hint { margin: 10px 0 0; }
+/* 復元コード: the code with its copy button, the link that shows it, and the field it is typed into elsewhere. */
+.kinen-link { display: block; margin: 10px auto 0; min-height: 40px; font-size: 0.85rem; color: var(--kin-e); font-weight: 700; }
+.kinen-offer .kinen-link { margin-top: 0; }
+.kinen-code { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 0; padding: 8px 8px 8px 14px; border-radius: 12px; background: #fff; border: 1.5px dashed #cdbb98; }
+.kinen-offer .kinen-code { margin: 0; }
+.kinen-code code { font: 900 1.05rem/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.06em; color: var(--ink); user-select: all; -webkit-user-select: all; }
+.kinen-offer .kinen-code .btn, .kinen-offer .kinen-restore .btn { width: auto; flex: none; }
+.kinen-restore { display: flex; gap: 8px; }
+.kinen-restore input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 2px solid var(--line); background: #fff; font: 700 1rem ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: uppercase; }
 
 /* The offer when the letter is posted, and the note the owner sees on opening. */
 .kinen-offer { text-align: center; display: grid; gap: 10px; }

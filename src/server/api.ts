@@ -59,6 +59,21 @@ function randomId(n: number) {
   const bytes = crypto.getRandomValues(new Uint8Array(n))
   return [...bytes].map((b) => ALPHA[b % ALPHA.length]).join('')
 }
+/**
+ * 復元コード of a bought 記念切手セット: 12 characters made from the buyer's row and a secret, so it can be shown again
+ * at any time without being stored. Letters and digits that are not mistaken for each other.
+ */
+const CODE_ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+async function passCode(env: { IP_SALT: string }, buyerHash: string, season: number) {
+  const enc = new TextEncoder()
+  const key = await crypto.subtle.importKey('raw', enc.encode(`pass-code:${env.IP_SALT}`), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(`${season}:${buyerHash}`)))
+  return [...mac.slice(0, 12)].map((b) => CODE_ALPHA[b % 32]).join('')
+}
+const codeHash = (code: string) => sha(`pass-code:${code}`)
+/** What was typed, as the code is stored: dashes and spaces dropped, capitals. */
+const codeTyped = (v: unknown) => (typeof v === 'string' ? v.toUpperCase().replace(/[^A-Z0-9]/g, '') : '')
+const codeShown = (code: string) => code.replace(/(.{4})(?=.)/g, '$1-')
 const keyOk = (k: unknown): k is string => typeof k === 'string' && /^[a-z0-9]{16,48}$/.test(k)
 const dayAgo = () => Date.now() - 86400_000
 
@@ -205,11 +220,28 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   const setup = paySetup(env)
   const payMode = env.PAY === 'test' ? 'test' : env.PAY === 'paypal' && setup ? 'paypal' : null
   /** 記念切手セット: whether this writer has bought the season's set. */
-  const hasPass = async () =>
-    !!writerHash && !!(await env.DB.prepare('SELECT 1 FROM passes WHERE writer_hash = ? AND season = ?').bind(writerHash, post.season).first())
+  const passRow = async () =>
+    writerHash
+      ? await env.DB.prepare('SELECT origin, code_hash FROM passes WHERE writer_hash = ? AND season = ?')
+        .bind(writerHash, post.season).first<{ origin: string | null; code_hash: string | null }>()
+      : null
+  const hasPass = async () => !!(await passRow())
+  /** The writer's 復元コード: the buyer's own, also in a browser that got the set from that code. */
+  const myCode = async (row?: { origin: string | null; code_hash: string | null } | null) => {
+    row ??= await passRow()
+    if (!writerHash || !row) return undefined
+    const code = await passCode(env, row.origin ?? writerHash, post.season)
+    // A set given before codes existed: make it findable.
+    if (!row.origin && !row.code_hash) {
+      await env.DB.prepare('UPDATE passes SET code_hash = ? WHERE writer_hash = ? AND season = ? AND code_hash IS NULL')
+        .bind(await codeHash(code), writerHash, post.season).run()
+    }
+    return codeShown(code)
+  }
 
   // GET /api/p/:id — the post as this visitor may see it. Bodies only reach the owner, and only once opened.
   if (rest === '' && req.method === 'GET') {
+    const pass = await passRow()
     // The owner's visits keep the post: see cleanup(). Written at most once a day.
     if (isOwner && (post.seen_at ?? 0) < dayAgo()) {
       await env.DB.prepare('UPDATE posts SET seen_at = ? WHERE id = ?').bind(Date.now(), id).run()
@@ -244,7 +276,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       kanji: kanji.map((t) => ({ k: t.value, n: t.n })), myKanji: kanji.find((t) => t.mine)?.value ?? null,
       unlockAt: unlockAt(post.season), seasonEnd: seasonEnd(post.season), now: Date.now(),
       // 記念切手: how they are sold here (null: not on sale) and whether this visitor already has the set.
-      pay: payMode, payClient: payMode === 'paypal' ? setup?.clientId : undefined, payLive: payMode === 'paypal' ? setup?.live : undefined, pass: await hasPass(),
+      pay: payMode, payClient: payMode === 'paypal' ? setup?.clientId : undefined, payLive: payMode === 'paypal' ? setup?.live : undefined, pass: !!pass, passCode: await myCode(pass),
       // 先に出す年賀状: whether the post still waits for the friend it was made for, and whether this visitor is its sender.
       gift: post.gift_writer ? { waiting: !!post.gift_hash, mine: writerHash === post.gift_writer } : null,
       letters: list.map((l) => ({
@@ -317,7 +349,27 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     if (!writerHash) return fail('bad_writer')
     await env.DB.prepare('INSERT OR IGNORE INTO passes (writer_hash, season, source, created_at) VALUES (?,?,?,?)')
       .bind(writerHash, post.season, 'test', Date.now()).run()
-    return json({ ok: true })
+    return json({ ok: true, code: await myCode() })
+  }
+
+  // POST /api/p/:id/pass/restore — a buyer in another browser types their 復元コード and gets the season's set there
+  // too. One code works in a few browsers (LIMITS.passRestores), so it is no use passed around a class. Open even when
+  // the set is off sale: what was bought stays bought.
+  if (rest === '/pass/restore' && req.method === 'POST') {
+    if (!writerHash) return fail('bad_writer')
+    const typed = codeTyped(body.code)
+    if (typed.length !== 12) return fail('bad_code')
+    const buyer = await env.DB.prepare('SELECT writer_hash FROM passes WHERE code_hash = ? AND season = ?')
+      .bind(await codeHash(typed), post.season).first<{ writer_hash: string }>()
+    if (!buyer) return fail('bad_code', 404)
+    if (buyer.writer_hash !== writerHash && !(await hasPass())) {
+      const used = await env.DB.prepare('SELECT COUNT(*) n FROM passes WHERE origin = ? AND season = ?')
+        .bind(buyer.writer_hash, post.season).first<{ n: number }>()
+      if ((used?.n ?? 0) >= LIMITS.passRestores) return fail('code_used_up', 409)
+      await env.DB.prepare('INSERT OR IGNORE INTO passes (writer_hash, season, source, origin, created_at) VALUES (?,?,?,?,?)')
+        .bind(writerHash, post.season, 'restore', buyer.writer_hash, Date.now()).run()
+    }
+    return json({ pass: true, code: await myCode() })
   }
 
   // POST /api/p/:id/pass/order — start paying for the season's 記念切手セット: makes PayPal's order for the page's SDK
@@ -355,8 +407,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     const now = Date.now()
     if (done.status === 'paid') {
       const [given] = await env.DB.batch([
-        env.DB.prepare('INSERT OR IGNORE INTO passes (writer_hash, season, source, txn, created_at) VALUES (?,?,?,?,?)')
-          .bind(writerHash, post.season, 'paypal', done.capture, now),
+        env.DB.prepare('INSERT OR IGNORE INTO passes (writer_hash, season, source, txn, code_hash, created_at) VALUES (?,?,?,?,?,?)')
+          .bind(writerHash, post.season, 'paypal', done.capture, await codeHash(await passCode(env, writerHash, post.season)), now),
         env.DB.prepare('UPDATE pass_orders SET status = ?, capture = ?, reason = NULL, updated_at = ? WHERE order_id = ?')
           .bind(done.held ? 'held' : 'paid', done.capture, now, body.order),
       ])
@@ -365,7 +417,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
         const kind = await env.DB.prepare('SELECT kind FROM pass_orders WHERE order_id = ?').bind(body.order).first<{ kind: string }>()
         sendRevenue(req, PASS.yen, { item: 'kinen', provider: 'paypal', method: kind?.kind ?? '' })
       }
-      return json({ status: 'paid' })
+      return json({ status: 'paid', code: await myCode() })
     }
     await env.DB.prepare("UPDATE pass_orders SET status = 'failed', reason = ?, updated_at = ? WHERE order_id = ? AND status = 'created'")
       .bind(done.reason.slice(0, 60), now, body.order).run()

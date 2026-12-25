@@ -17,7 +17,7 @@ const SAID: Partial<Record<PayResult, string>> = {
  * `onPaid` runs once the server has given the set; `onBusy` follows a payment in progress, so the sheet stays open.
  */
 export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy }: {
-  postId: string; clientId: string; live: boolean; yen: number; stamp: string; onPaid: () => void; onBusy: (busy: boolean) => void
+  postId: string; clientId: string; live: boolean; yen: number; stamp: string; onPaid: (code?: string) => void; onBusy: (busy: boolean) => void
 }) {
   const [ready, setReady] = useState<{ sdk: PaySdk; wallet: Wallet | null; card: boolean } | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'none'>('loading')
@@ -43,8 +43,13 @@ export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy }: 
     const r = await api<{ order?: string; pass?: boolean }>(`/p/${postId}/pass/order`, { body: { w: writerKey(), kind } })
     return r.pass ? 'pass' : (r.order ?? '')
   }
-  const finish = async (order: string) =>
-    (await api<{ status: string }>(`/p/${postId}/pass/finish`, { body: { w: writerKey(), order } })).status === 'paid'
+  // The 復元コード that comes with the set, for onPaid.
+  const code = useRef<string | undefined>(undefined)
+  const finish = async (order: string) => {
+    const r = await api<{ status: string; code?: string }>(`/p/${postId}/pass/finish`, { body: { w: writerKey(), order } })
+    if (r.code) code.current = r.code
+    return r.status === 'paid'
+  }
 
   function start(method: Method) {
     inFlight.current = true
@@ -59,7 +64,7 @@ export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy }: 
     busyOut.current(false)
     if (result === 'paid') {
       track('pass_paid', { mode: 'paypal', method, stamp })
-      paid.current()
+      paid.current(code.current)
       return
     }
     if (result === 'cancelled') return track('pass_cancelled', { method })

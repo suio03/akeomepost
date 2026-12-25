@@ -42,7 +42,7 @@ type Post = {
   /** 先に出す年賀状: set on a post made for a friend. `waiting`: the friend has not received it yet. `mine`: this visitor is its sender. */
   gift: { waiting: boolean; mine: boolean } | null
   /** 記念切手: how they are sold here (null: not on sale), and whether this visitor has the season's set. */
-  pay?: 'test' | 'paypal' | null; payClient?: string; payLive?: boolean; pass?: boolean
+  pay?: 'test' | 'paypal' | null; payClient?: string; payLive?: boolean; pass?: boolean; passCode?: string
 }
 type Opened = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; image: string | null }
 type Modal =
@@ -1982,6 +1982,14 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
   const [pass, setPass] = useState(!!post.pass)
   const [offer, setOffer] = useState(false)
   const [paying, setPaying] = useState(false)
+  // 復元コード: takes a bought set to another browser. Shown once after paying, and from the 記念切手 block afterwards.
+  const [code, setCode] = useState(post.passCode ?? '')
+  const [thanks, setThanks] = useState(false)
+  const [codeOpen, setCodeOpen] = useState(false)
+  const [codeCopied, setCodeCopied] = useState(false)
+  const [restoring, setRestoring] = useState(false)
+  const [typedCode, setTypedCode] = useState('')
+  const [codeError, setCodeError] = useState('')
   const onSale = !!post.pay || pass || isSpecialStamp(sticker)
   // The ordinary stamp to go back to when the set is turned down.
   const plain = useRef<string>(isSpecialStamp(sticker) ? STICKERS[0] : sticker)
@@ -2037,11 +2045,9 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
     setError('')
     track('pass_checkout_opened', { mode: post.pay ?? 'none' })
     try {
-      await api(`/p/${post.id}/pass`, { body: { w: writerKey() } })
+      const r = await api<{ code?: string }>(`/p/${post.id}/pass`, { body: { w: writerKey() } })
       track('pass_paid', { mode: post.pay ?? 'none', stamp: sticker })
-      setPass(true)
-      setOffer(false)
-      void send(sticker)
+      paid(r.code)
     } catch (err) {
       track('pass_failed', { code: err instanceof ApiError ? err.code : 'network' })
       setError(errorText(err))
@@ -2049,6 +2055,45 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
     }
     setPaying(false)
   }
+  /** The set is theirs: show the 復元コード once, then post the letter. Without a code the letter goes at once. */
+  function paid(c?: string) {
+    setPass(true)
+    if (c) { setCode(c); setThanks(true) } else { setOffer(false); void send(sticker) }
+  }
+  function postPaid() {
+    setThanks(false)
+    setOffer(false)
+    void send(sticker)
+  }
+  async function copyCode(from: 'paid' | 'form') {
+    const ok = await copyText(code)
+    track('pass_code_copied', { from, ok: ok ? 1 : 0 })
+    setCodeCopied(ok)
+  }
+  /** 購入済みの方: the set bought in another browser comes here with its code, and the letter is posted. */
+  async function restore() {
+    if (!typedCode.trim()) return
+    setPaying(true)
+    setCodeError('')
+    try {
+      const r = await api<{ code?: string }>(`/p/${post.id}/pass/restore`, { body: { w: writerKey(), code: typedCode } })
+      track('pass_restored', { stamp: sticker })
+      setPass(true)
+      setCode(r.code ?? '')
+      setOffer(false)
+      void send(sticker)
+    } catch (err) {
+      track('pass_restore_failed', { code: err instanceof ApiError ? err.code : 'network' })
+      setCodeError(errorText(err))
+    }
+    setPaying(false)
+  }
+  const codeBox = (from: 'paid' | 'form') => (
+    <div className="kinen-code">
+      <code>{code}</code>
+      <button type="button" className="btn btn-gold btn-small" onClick={() => copyCode(from)}>{codeCopied ? 'コピーしました' : 'コピー'}</button>
+    </div>
+  )
   /** ふつうの切手で投函する: the letter goes with the ordinary stamp chosen before. */
   function decline() {
     track('pass_declined', { stamp: sticker })
@@ -2238,6 +2283,16 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
                       : '金箔とオーロラの6枚。タップでお試し。'}
                   </p>
                 )}
+                {pass && code && (codeOpen ? (
+                  <>
+                    {codeBox('form')}
+                    <p className="hint">復元コードです。ほかのアプリやスマホで記念切手を選んで投函し、「購入済みの方」に入れてください。</p>
+                  </>
+                ) : (
+                  <button type="button" className="btn-link kinen-link" onClick={() => { track('pass_code_opened'); setCodeCopied(false); setCodeOpen(true) }}>
+                    ほかのアプリやスマホでも使う
+                  </button>
+                ))}
               </div>
             )}
           </div>
@@ -2299,7 +2354,15 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
       </Sheet>
     )}
     {offer && (
-      <Sheet title="記念切手セット" onClose={() => { if (!paying) { track('pass_offer_closed'); setOffer(false) } }}>
+      <Sheet title={thanks ? 'ありがとうございます' : '記念切手セット'} onClose={() => { if (thanks) postPaid(); else if (!paying) { track('pass_offer_closed'); setOffer(false) } }}>
+        {thanks ? (
+          <div className="kinen-offer">
+            <p className="kinen-what">お支払いが完了しました。記念切手はこの冬ずっと使えます。</p>
+            {codeBox('paid')}
+            <p className="kinen-fine">復元コードです。ほかのアプリやスマホで記念切手を使うときに入れてください。あとから記念切手の欄でも見られます。</p>
+            <button type="button" className="btn btn-red" onClick={postPaid}>投函する</button>
+          </div>
+        ) : (
         <div className="kinen-offer">
           {/* What is bought, as it will look in the post: their own envelope in foil between two plain ones. */}
           <div className="kinen-wall" aria-hidden="true">
@@ -2317,15 +2380,33 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
           {post.pay === 'test' && <p className="hint">テスト中：お金はかかりません。</p>}
           {post.pay === 'paypal' && post.payClient ? (
             <PassPay postId={post.id} clientId={post.payClient} live={!!post.payLive} yen={PASS.yen} stamp={sticker} onBusy={setPaying}
-              onPaid={() => { setPass(true); setOffer(false); void send(sticker) }} />
+              onPaid={paid} />
           ) : (
             <button type="button" className="btn btn-red" disabled={paying || !post.pay} onClick={buy}>
               {paying ? 'お支払い中…' : '買って投函する'}
             </button>
           )}
           <button type="button" className="btn btn-ghost" disabled={paying} onClick={decline}>ふつうの切手で投函する</button>
+          {restoring ? (
+            <>
+              <div className="kinen-restore">
+                <input
+                  value={typedCode} onChange={(e) => setTypedCode(e.target.value)} placeholder="復元コード（12文字）" aria-label="復元コード"
+                  autoCapitalize="characters" autoCorrect="off" autoComplete="off" spellCheck={false} maxLength={20}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void restore() } }}
+                />
+                <button type="button" className="btn btn-gold btn-small" disabled={paying || !typedCode.trim()} onClick={restore}>使う</button>
+              </div>
+              {codeError && <p className="error">{codeError}</p>}
+            </>
+          ) : (
+            <button type="button" className="btn-link kinen-link" disabled={paying} onClick={() => { track('pass_restore_opened'); setRestoring(true) }}>
+              購入済みの方（復元コードを入れる）
+            </button>
+          )}
           <p className="kinen-fine">18歳未満の方は、保護者の同意を得てからご購入ください。お支払い後の返品はできません。<a href="/tokushoho" target="_blank" rel="noopener">特定商取引法に基づく表記</a></p>
         </div>
+        )}
       </Sheet>
     )}
     </>
