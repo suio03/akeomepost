@@ -15,6 +15,14 @@
   // Pages go through the Worker first (www → apex redirect, noindex headers); hashed bundles skip it.
   "assets": { "binding": "ASSETS", "html_handling": "drop-trailing-slash", "run_worker_first": ["/*", "!/assets/*"] },
   "observability": { "enabled": true },
+  // 記念切手セット is on sale through PayPal (see PAY in src/server/api.ts). Remove "PAY" to take it off sale.
+  // The client ID is public (the page loads PayPal's SDK with it); PAYPAL_CLIENT_SECRET is a Worker secret.
+  // Local development overrides these with sandbox values in .dev.vars.
+  "vars": {
+    "PAY": "paypal",
+    "PAYPAL_ENV": "live",
+    "PAYPAL_CLIENT_ID": "BAAezq2xl-5jz5CR2YRS-Mz9XhQbACfUHC_dtDVQkNrYSqZigiZEot-Oj0q592WLha0EtL0ZMdTeD-sGAo"
+  },
   // Pictures attached to letters. Private: served only through /api to the post's owner and the letter's writer.
   "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "akeomepost-images" }],
   "d1_databases": [
