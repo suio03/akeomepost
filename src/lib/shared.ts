@@ -56,6 +56,29 @@ export const isSpecialStamp = (s: unknown): s is string => foilOf(s) !== null
 export const PASS = { yen: 500 } as const
 
 /**
+ * 歌の贈りもの: a writer pays to have their letter sung for the post's owner, in one of three styles. Two versions are
+ * made. `music` is what the song maker is told; /song/sample-<id>.mp3 is the chorus of a song in that style.
+ */
+export const SONG = {
+  yen: 900,
+  /** Runs per song, counting the first: a song that fails this often stops and is refunded by hand. */
+  tries: 3,
+  /** Runs started in a day over all posts; past it paid songs wait. A stop on what the song makers can cost in a day. */
+  runsPerDay: 400,
+  /** Seconds between two questions to the song maker about one run, however often the page asks. */
+  askEvery: 3,
+  /** How the owner's name is sung. */
+  callName: 12,
+  styles: [
+    { id: 'wafu', name: '和風ポップ', note: '箏と和太鼓で、お正月らしく', music: 'wafu pop, koto, shakuhachi and taiko drums over a modern pop beat, festive Japanese New Year, bright and hopeful, sung in 日本語' },
+    { id: 'ballad', name: 'あたたかいバラード', note: 'ギターとピアノで、しっとり', music: 'warm J-pop ballad, acoustic guitar and soft piano, gentle, heartfelt, thankful, sung in 日本語' },
+    { id: 'party', name: 'にぎやかポップ', note: '明るく元気に、お祝いムード', music: 'upbeat J-pop idol pop, bright synths, handclaps, celebratory, energetic and cheerful, sung in 日本語' },
+  ],
+} as const
+export type SongStyle = (typeof SONG.styles)[number]['id']
+export const songStyle = (id: unknown) => SONG.styles.find((s) => s.id === id)
+
+/**
  * 3D artwork for each sticker: /stickers/<file>.webp.
  * Letters written before the 2026-12 redesign stored an emoji; those keep rendering, mapped to the closest new art where there is one
  * (the remaining emoji art is Microsoft Fluent Emoji 3D, MIT).

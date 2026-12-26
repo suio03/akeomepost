@@ -1602,3 +1602,29 @@ a.gift-entry { text-decoration: none; }
 .tokusho dt { font-weight: 700; }
 .tokusho dd { margin: 0; }
 @media (max-width: 560px) { .tokusho > div { grid-template-columns: 1fr; } }
+
+/* 歌の贈りもの: the writer's card (styles to hear and choose, then the song), and the players in an opened letter. */
+.notice.song-gift { max-width: 520px; border: 3px solid var(--kin, #ebb84a); display: grid; gap: 10px; }
+.notice.song-gift h2 { margin: 0; font-size: 1.2rem; }
+.notice.song-gift > p { margin: 0; color: var(--muted); font-size: 0.9rem; text-align: left; }
+.notice.song-gift > .btn { width: 100%; }
+.notice.song-gift .song-fine { font-size: 0.74rem; text-align: center; }
+.song-styles { display: grid; gap: 8px; }
+.song-style { display: flex; align-items: stretch; gap: 8px; }
+.song-play { flex: none; width: 48px; min-height: 48px; border-radius: 999px; border: 0; background: var(--ai); color: #fff; display: grid; place-items: center; cursor: pointer; }
+.song-pick { flex: 1; min-width: 0; text-align: left; background: #fff; border: 2px solid var(--line); border-radius: 14px; padding: 6px 12px; font: inherit; color: var(--ink); cursor: pointer; display: grid; line-height: 1.35; }
+.song-pick small { color: var(--muted); font-size: 0.78rem; }
+.song-style[data-on] .song-pick { border-color: var(--shu); background: #fff6f1; box-shadow: 0 0 0 1px var(--shu); }
+.song-spin { display: inline-block; animation: song-bob 1s ease-in-out infinite alternate; }
+@keyframes song-bob { to { transform: translateY(-4px) rotate(8deg); } }
+@media (prefers-reduced-motion: reduce) { .song-spin { animation: none; } }
+.song-pay .song-name { display: grid; gap: 4px; text-align: left; font-weight: 700; font-size: 0.88rem; }
+.song-pay .song-name input { font: inherit; font-size: 16px; padding: 10px 12px; border: 2px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); width: 100%; }
+.song-pay .song-name small { font-weight: 500; color: var(--muted); font-size: 0.76rem; }
+.song-players { display: grid; gap: 8px; text-align: left; }
+.song-players label { display: grid; gap: 2px; font-weight: 700; font-size: 0.82rem; color: var(--muted); }
+.song-players audio { width: 100%; height: 40px; }
+.song-words summary { cursor: pointer; font-size: 0.86rem; color: var(--shu-2); font-weight: 700; min-height: 32px; }
+.song-words p { margin: 4px 0 0; white-space: pre-line; font-size: 0.9rem; color: var(--ink); line-height: 1.8; }
+.letter-song { margin: 12px 0 0; padding: 12px 14px; border-radius: 14px; background: #fff8e6; border: 2px solid var(--kin); display: grid; gap: 8px; }
+.letter-song h3 { margin: 0; font-size: 1rem; }

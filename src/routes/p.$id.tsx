@@ -15,6 +15,7 @@ import {
   ownerUrl, postUrl, rememberOwned, savePictures, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, groupsSent, markGroupSent, resendDone, markResendDone, markLinkSent, markSendStep, sendStepDue, type InApp,
 } from '../lib/client'
 import { PassPay } from '../components/PassPay'
+import { SongGift, SongPlayers, type GivenSong, type MySong } from '../components/SongGift'
 import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, PASS, REWARD_THEMES, SPECIAL_STAMPS, THEMES, TONES, STICKERS, STICKER_ART, TOP_STICKERS, etoOf, faceOf, foilOf, isSpecialStamp, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
 import { prepareImage, type Prepared } from '../lib/compressImage'
 import { makeArtPic, makeKujiPic } from '../lib/sharePic'
@@ -27,8 +28,10 @@ type Letter = {
   replyPost: string | null; replied: boolean
   /** Owner and writer only: a picture is inside. `image` is its version, once the owner may see it. */
   hasImage: boolean; image: string | null
+  /** 歌の贈りもの, owner only: a song is inside; the song itself once the letter is opened. */
+  hasSong?: boolean; song?: GivenSong | null
 }
-type MyLetter = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; opened: boolean; replyPost: string | null; image: string | null }
+type MyLetter = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; opened: boolean; replyPost: string | null; image: string | null; song?: MySong | null }
 type Post = {
   id: string; name: string; theme: string; season: number; closed: boolean; isOwner: boolean
   /** When the post was made (ms); given to the owner only. */
@@ -43,8 +46,10 @@ type Post = {
   gift: { waiting: boolean; mine: boolean } | null
   /** 記念切手: how they are sold here (null: not on sale), and whether this visitor has the season's set. */
   pay?: 'test' | 'paypal' | null; payClient?: string; payLive?: boolean; pass?: boolean; passCode?: string
+  /** 歌の贈りもの: its price where it is on sale. */
+  song?: { yen: number } | null
 }
-type Opened = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; image: string | null }
+type Opened = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; image: string | null; song?: GivenSong | null }
 type Modal =
   | { kind: 'write' }
   | { kind: 'mine' }
@@ -310,6 +315,7 @@ function PostPage() {
   const count = post.letters.length
   const unopened = post.letters.filter((l) => !l.opened)
   const withPics = post.letters.filter((l) => l.hasImage).length
+  const withSongs = post.letters.filter((l) => l.hasSong).length
   // Named kinds of group chat for the owner to send to: on the first screen, and again once 3 letters show it works.
   const groupsOpen = (count === 0 || count >= 3) && sentGroups.length < GROUPS.length
   const canWrite = !post.isOwner && !post.myLetter && !post.closed && count < LIMITS.lettersPerPost
@@ -322,13 +328,15 @@ function PostPage() {
       flash(
         l.hasImage
           ? `${l.from}さんの年賀状には、絵が入っています。何の絵かは、${post.season}年1月1日0時のお楽しみ。`
+          : l.hasSong
+          ? `${l.from}さんの年賀状には、歌が入っています。${post.season}年1月1日0時に聴けます。`
           : `${post.season}年1月1日0時になったら開けられます。もう少しだけ待ってね。`,
       )
       return
     }
     if (opening !== null) return
     if (l.opened && l.body) {
-      setModal({ kind: 'open', letter: { id: l.id, from: l.from, sticker: l.sticker, greet: l.greet, tone: l.tone, design: l.design, body: l.body, image: l.image } })
+      setModal({ kind: 'open', letter: { id: l.id, from: l.from, sticker: l.sticker, greet: l.greet, tone: l.tone, design: l.design, body: l.body, image: l.image, song: l.song } })
       return
     }
     // The card swings open while the letter is fetched; the letter shows once both are done.
@@ -504,6 +512,7 @@ function PostPage() {
             {ask && <span className="chip chip-days">元旦まで あと<b>{daysLeft}</b>日</span>}
             {post.isOwner && unlocked && count > 0 && <span className="chip">開封 {count - unopened.length}/{count}</span>}
             {post.isOwner && withPics > 0 && <span className="chip chip-pic">{PICTURE}絵入り {withPics}通</span>}
+            {post.isOwner && withSongs > 0 && <span className="chip">♪ 歌つき {withSongs}通</span>}
           </div>
           {!unlocked && <Countdown target={post.unlockAt} skew={skew} />}
         </div>
@@ -1347,10 +1356,17 @@ function ReplyPrompt({
   const sealed = unlocked
     ? 'ポストの持ち主がすぐに開けられます。開封されるまでは書き直せます。'
     : `${post.season}年1月1日0時にポストの持ち主が開けます。元旦までは何度でも書き直せます。`
+  const songGift = (
+    <SongGift
+      postId={post.id} letter={letter.id} owner={ownerName(post.name)} opened={letter.opened} song={letter.song ?? null}
+      sale={post.song ?? null} clientId={post.payClient} live={!!post.payLive} reload={reload}
+    />
+  )
   if (letter.replyPost) {
-    if (!justWrote) return <KujiCard post={post} />
+    if (!justWrote) return <>{songGift}<KujiCard post={post} /></>
     return (
       <>
+      {songGift}
       <div className="notice">
         <h2>年賀状を投函しました 💌</h2>
         <p className="muted">{sealed}</p>
@@ -1395,6 +1411,7 @@ function ReplyPrompt({
           {letter.opened ? '見る' : '書き直す'}
         </button>
       </div>
+      {songGift}
       <div className="notice reply-prompt" id="reply">
         {mine ? (
           <>
@@ -2607,6 +2624,12 @@ function OpenModal({
         </>
       )}
       <div className="note-paper">{letter.body}</div>
+      {letter.song && (
+        <div className="letter-song">
+          <h3><span aria-hidden="true">♪</span> {letter.from}さんから歌の贈りもの</h3>
+          <SongPlayers postId={post.id} letter={letter.id} song={letter.song} access={{ k }} who="owner" />
+        </div>
+      )}
       {reply?.replyPost && !reply.replied && (
         <Link
           to="/p/$id"

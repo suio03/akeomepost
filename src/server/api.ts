@@ -1,15 +1,16 @@
 import { waitUntil } from 'cloudflare:workers'
 import {
-  IDLE_DAYS, LIMITS, PASS, clean, cleanBody, hasContactOrLink, isKanji, isDesign, isGreet, isReportReason, isSpecialStamp, isSticker, isTheme, isTone, isUnlocked, themeNeeds, seasonEnd, seasonFor, unlockAt,
+  IDLE_DAYS, LIMITS, PASS, SONG, clean, cleanBody, hasContactOrLink, isKanji, isDesign, isGreet, isReportReason, isSpecialStamp, isSticker, isTheme, isTone, isUnlocked, songStyle, themeNeeds, seasonEnd, seasonFor, unlockAt,
 } from '../lib/shared'
 import { sniff, stripMetadata } from './image'
 import { createPassOrder, finishPassOrder, paySetup, type PayEnv } from './paypal'
+import { advanceSong, dropSongs, ownerSong, songAudio, songOn, writerSong, type SongRow } from './song'
 
 /**
  * PAY: how 記念切手 are paid for. Unset: not on sale. 'paypal': through PayPal (src/server/paypal.ts; PAYPAL_ENV says
  * sandbox or live). 'test': a button that pays nothing, for trying the flow on a developer's machine.
  */
-type Env = { DB: D1Database; IP_SALT: string; IMAGES: R2Bucket; PAY?: string } & PayEnv
+type Env = { DB: D1Database; IP_SALT: string; IMAGES: R2Bucket; PAY?: string; KIE_API_KEY?: string; ANTHROPIC_API_KEY?: string } & PayEnv
 type Post = {
   id: string; owner_hash: string; name: string; theme: string; season: number
   closed: number; hidden: number; created_at: number; wish: string | null
@@ -226,6 +227,13 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
         .bind(writerHash, post.season).first<{ origin: string | null; code_hash: string | null }>()
       : null
   const hasPass = async () => !!(await passRow())
+  /** 歌の贈りもの is sold here: payments are on and the song makers' keys are set. */
+  const songSale = payMode === 'paypal' && songOn(env)
+  /** This writer's letter in this post. */
+  const myLetterId = async () =>
+    writerHash
+      ? (await env.DB.prepare('SELECT id FROM letters WHERE post_id = ? AND writer_hash = ?').bind(id, writerHash).first<{ id: number }>())?.id ?? null
+      : null
   /** The writer's 復元コード: the buyer's own, also in a browser that got the set from that code. */
   const myCode = async (row?: { origin: string | null; code_hash: string | null } | null) => {
     row ??= await passRow()
@@ -248,6 +256,10 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     }
     const list = await letters()
     const mine = writerHash ? list.find((l) => l.writer_hash === writerHash) : undefined
+    // 歌の贈りもの: the songs of this post's letters, by letter.
+    const songs = new Map(
+      (isOwner || mine ? (await env.DB.prepare('SELECT * FROM songs WHERE post_id = ?').bind(id).all<SongRow>()).results : []).map((r) => [r.letter_id, r]),
+    )
     // Owner: which friends' posts this browser has already written back to.
     const replyIds = isOwner ? [...new Set(list.map((l) => l.reply_post).filter((x): x is string => !!x))] : []
     const replied = new Set<string>()
@@ -278,6 +290,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       // 記念切手: how they are sold here (null: not on sale) and whether this visitor already has the set.
       pay: payMode, payClient: payMode === 'paypal' ? setup?.clientId : undefined, payLive: payMode === 'paypal' ? setup?.live : undefined, pass: !!pass, passCode: await myCode(pass),
       // 先に出す年賀状: whether the post still waits for the friend it was made for, and whether this visitor is its sender.
+      // 歌の贈りもの: on sale here (its price), or null.
+      song: songSale ? { yen: SONG.yen } : null,
       gift: post.gift_writer ? { waiting: !!post.gift_hash, mine: writerHash === post.gift_writer } : null,
       letters: list.map((l) => ({
         id: l.id,
@@ -293,13 +307,16 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
         // Before New Year the owner only learns that a picture is inside; its address comes once the letter is opened.
         hasImage: (isOwner || l === mine) && !!l.image,
         image: (isOwner && l.opened_at) || l === mine ? imageVersion(l.image) : null,
+        // A song is a surprise too: before the letter is opened the owner only learns that one is inside.
+        hasSong: isOwner && songs.get(l.id)?.status === 'done',
+        song: isOwner && l.opened_at ? ownerSong(songs.get(l.id)) : null,
         replyPost: isOwner ? l.reply_post : null,
         replied: isOwner && !!l.reply_post && replied.has(l.reply_post),
       })),
       myLetter: mine
         ? {
             id: mine.id, from: mine.from_name, sticker: mine.sticker, greet: mine.greet, tone: mine.tone, design: mine.design, body: mine.body, opened: !!mine.opened_at,
-            replyPost: mine.reply_post, image: imageVersion(mine.image),
+            replyPost: mine.reply_post, image: imageVersion(mine.image), song: writerSong(songs.get(mine.id)),
           }
         : null,
     })
@@ -424,6 +441,98 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     return json({ status: 'failed', reason: done.reason })
   }
 
+  // POST /api/p/:id/song/order — a writer starts paying for a song of their letter: the style and how the owner's name
+  // is sung are kept with the letter, and PayPal's order is made. One song per letter.
+  if (rest === '/song/order' && req.method === 'POST') {
+    if (!songSale) return fail('not_found', 404)
+    const lid = await myLetterId()
+    if (!lid) return fail('bad_writer')
+    const style = songStyle(body.style)
+    if (!style) return fail('bad_style')
+    const callName = clean(body.callName, SONG.callName)
+    if (hasContactOrLink(callName)) return fail('no_links')
+    const have = await env.DB.prepare('SELECT status FROM songs WHERE letter_id = ?').bind(lid).first<{ status: string }>()
+    if (have && have.status !== 'unpaid') return json({ pass: true })
+    const kind = body.kind === 'card' || body.kind === 'applepay' || body.kind === 'googlepay' ? body.kind : 'paypal'
+    const tries = await env.DB.prepare(
+      'SELECT SUM(writer_hash = ?1) w, COUNT(*) ip FROM pass_orders WHERE created_at > ?3 AND (writer_hash = ?1 OR ip_hash = ?2)',
+    ).bind(writerHash, ipHash, dayAgo()).first<{ w: number | null; ip: number }>()
+    if ((tries?.w ?? 0) >= LIMITS.payTriesPerWriterPerDay || (tries?.ip ?? 0) >= LIMITS.payTriesPerIpPerDay) return fail('pay_limit', 429)
+    const now = Date.now()
+    await env.DB.prepare(
+      `INSERT INTO songs (letter_id, post_id, writer_hash, style, call_name, status, created_at, updated_at) VALUES (?,?,?,?,?,'unpaid',?,?)
+       ON CONFLICT (letter_id) DO UPDATE SET style = excluded.style, call_name = excluded.call_name, updated_at = excluded.updated_at WHERE status = 'unpaid'`,
+    ).bind(lid, id, writerHash, style.id, callName || null, now, now).run()
+    const ref = randomId(14)
+    const order = await createPassOrder(env, {
+      ref, customId: `song:${lid}:${writerHash}`, yen: SONG.yen, kind,
+      description: `歌の贈りもの ${post.season}`, returnUrl: `${url.origin}/p/${id}`,
+    })
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO pass_orders (order_id, ref, writer_hash, season, kind, yen, status, ip_hash, created_at, updated_at, item, letter_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+    ).bind(order, ref, writerHash, post.season, kind, SONG.yen, 'created', ipHash, now, now, 'song', lid).run()
+    return json({ order })
+  }
+
+  // POST /api/p/:id/song/finish — after the buyer approved: capture PayPal's order; the song is then paid and gets made
+  // as the page asks about it (GET song). The order must be for this writer's letter.
+  if (rest === '/song/finish' && req.method === 'POST') {
+    if (!songSale) return fail('not_found', 404)
+    const lid = await myLetterId()
+    if (!lid) return fail('bad_writer')
+    if (typeof body.order !== 'string' || !/^[A-Z0-9]{8,32}$/.test(body.order)) return fail('bad_order')
+    const done = await finishPassOrder(env, body.order, `song:${lid}:${writerHash}`, SONG.yen)
+    const now = Date.now()
+    if (done.status === 'paid') {
+      const [given] = await env.DB.batch([
+        env.DB.prepare("UPDATE songs SET status = 'paid', updated_at = ? WHERE letter_id = ? AND status = 'unpaid'").bind(now, lid),
+        env.DB.prepare('UPDATE pass_orders SET status = ?, capture = ?, reason = NULL, updated_at = ? WHERE order_id = ?')
+          .bind(done.held ? 'held' : 'paid', done.capture, now, body.order),
+      ])
+      if (given.meta.changes && env.PAYPAL_ENV === 'live') {
+        const o = await env.DB.prepare('SELECT kind FROM pass_orders WHERE order_id = ?').bind(body.order).first<{ kind: string }>()
+        sendRevenue(req, SONG.yen, { item: 'song', provider: 'paypal', method: o?.kind ?? '' })
+      }
+      return json({ status: 'paid' })
+    }
+    await env.DB.prepare("UPDATE pass_orders SET status = 'failed', reason = ?, updated_at = ? WHERE order_id = ? AND status = 'created'")
+      .bind(done.reason.slice(0, 60), now, body.order).run()
+    return json({ status: 'failed', reason: done.reason })
+  }
+
+  // GET /api/p/:id/song — the writer's song as it stands. Asking moves a paid song on: the words are written, the music
+  // is started, and when it is ready both versions are kept. The page asks every few seconds while it is being made.
+  if (rest === '/song' && req.method === 'GET') {
+    const lid = await myLetterId()
+    if (!lid) return fail('bad_writer')
+    return json({ song: writerSong(await advanceSong(env, lid, post.name.trim().replace(/のあけおめポスト$/, '') || post.name)) })
+  }
+
+  // POST /api/p/:id/song/retry — a paid song that failed is made again (SONG.tries runs in all). Words the music maker
+  // refused are written anew; otherwise the same words are sung.
+  if (rest === '/song/retry' && req.method === 'POST') {
+    const lid = await myLetterId()
+    if (!lid) return fail('bad_writer')
+    await env.DB.prepare(
+      `UPDATE songs SET status = 'paid', lyrics = CASE WHEN reason = 'lyrics' THEN NULL ELSE lyrics END, updated_at = ?
+       WHERE letter_id = ? AND status = 'failed' AND tries < ?`,
+    ).bind(Date.now(), lid, SONG.tries).run()
+    return json({ song: writerSong(await env.DB.prepare('SELECT * FROM songs WHERE letter_id = ?').bind(lid).first<SongRow>()) })
+  }
+
+  // GET /api/p/:id/letters/:lid/song/:n — version 1 or 2 of a letter's song, for the owner once the letter is opened,
+  // or for its writer.
+  const aud = rest.match(/^\/letters\/(\d{1,10})\/song\/([12])$/)
+  if (aud && req.method === 'GET') {
+    const l = await env.DB.prepare(
+      "SELECT l.writer_hash, l.opened_at, s.track1, s.track2 FROM letters l JOIN songs s ON s.letter_id = l.id AND s.status = 'done' WHERE l.post_id = ? AND l.id = ?",
+    ).bind(id, Number(aud[1])).first<{ writer_hash: string; opened_at: number | null; track1: string | null; track2: string | null }>()
+    const key = aud[2] === '1' ? l?.track1 : l?.track2
+    if (!l || !key) return fail('not_found', 404)
+    if (!((isOwner && l.opened_at) || (writerHash && l.writer_hash === writerHash))) return fail('forbidden', 403)
+    return (await songAudio(env, req, key)) ?? fail('not_found', 404)
+  }
+
   // POST /api/p/:id/claim — the friend a post was made for receives it: the post gets a new owner key, which only they
   // hold, and the link's key stops working. The sender cannot receive their own gift.
   if (rest === '/claim' && req.method === 'POST') {
@@ -538,6 +647,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       env.DB.prepare('DELETE FROM letters WHERE id = ?').bind(l.id),
     ])
     await dropImages(env, [l.image])
+    await dropSongs(env, { letter: l.id })
     return json({ ok: true })
   }
 
@@ -561,6 +671,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     if (isOwner) {
       const gone = await env.DB.prepare('DELETE FROM letters WHERE post_id = ? AND id = ? RETURNING image').bind(id, lid).first<{ image: string | null }>()
       await dropImages(env, [gone?.image])
+      await dropSongs(env, { letter: lid })
       return json({ ok: true })
     }
     if (!writerHash) return fail('forbidden', 403)
@@ -569,6 +680,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     ).bind(id, lid, writerHash).first<{ image: string | null }>()
     if (!gone) return fail('not_found', 404)
     await dropImages(env, [gone.image])
+    await dropSongs(env, { letter: lid })
     return json({ ok: true })
   }
 
@@ -583,7 +695,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     const l = await env.DB.prepare('SELECT id, from_name, sticker, greet, tone, design, body, image FROM letters WHERE post_id = ? AND id = ?')
       .bind(id, lid).first<{ id: number; from_name: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; image: string | null }>()
     if (!l) return fail('not_found', 404)
-    return json({ letter: { id: l.id, from: l.from_name, sticker: l.sticker, greet: l.greet, tone: l.tone, design: l.design, body: l.body, image: imageVersion(l.image) } })
+    const song = ownerSong(await env.DB.prepare('SELECT * FROM songs WHERE letter_id = ?').bind(l.id).first<SongRow>())
+    return json({ letter: { id: l.id, from: l.from_name, sticker: l.sticker, greet: l.greet, tone: l.tone, design: l.design, body: l.body, image: imageVersion(l.image), song } })
   }
 
   // POST /api/p/:id/settings — the owner stops or reopens new letters (`closed`), changes the post's look (`theme`), writes the wish (`wish`), or takes a character off the board (`dropKanji`).
@@ -678,7 +791,9 @@ export async function cleanup(env: Env) {
   return old.results.length
 }
 
+/** Removes a post's pictures and songs from R2 (and the songs' rows). */
 async function dropPostImages(env: Env, postId: string) {
+  await dropSongs(env, { post: postId })
   const r = await env.DB.prepare('SELECT image FROM letters WHERE post_id = ? AND image IS NOT NULL').bind(postId).all<{ image: string }>()
   await dropImages(env, r.results.map((x) => x.image))
 }

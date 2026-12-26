@@ -15,9 +15,12 @@ const SAID: Partial<Record<PayResult, string>> = {
  * the wallet's button comes first, then PayPal in white and the card form behind a link. Elsewhere the card form is
  * open on top, then PayPal, then the wallet's button if the browser has one.
  * `onPaid` runs once the server has given the set; `onBusy` follows a payment in progress, so the sheet stays open.
+ * It also sells 歌の贈りもの (`item` 'song'): the order then goes to /song/order with `order` (the style and name), the
+ * events are named song_…, and `label` is the card button's text.
  */
-export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy }: {
-  postId: string; clientId: string; live: boolean; yen: number; stamp: string; onPaid: (code?: string) => void; onBusy: (busy: boolean) => void
+export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, item = 'pass', order, label }: {
+  postId: string; clientId: string; live: boolean; yen: number; stamp?: string; onPaid: (code?: string) => void; onBusy: (busy: boolean) => void
+  item?: 'pass' | 'song'; order?: Record<string, string>; label?: string
 }) {
   const [ready, setReady] = useState<{ sdk: PaySdk; wallet: Wallet | null; card: boolean } | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'none'>('loading')
@@ -39,14 +42,17 @@ export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy }: 
   const wallet = ready?.wallet ?? null
   const lead = !!wallet?.lead
 
+  // The latest choices, read when the order is made.
+  const extra = useRef(order)
+  extra.current = order
   const create = (kind: Method) => async () => {
-    const r = await api<{ order?: string; pass?: boolean }>(`/p/${postId}/pass/order`, { body: { w: writerKey(), kind } })
+    const r = await api<{ order?: string; pass?: boolean }>(`/p/${postId}/${item}/order`, { body: { ...extra.current, w: writerKey(), kind } })
     return r.pass ? 'pass' : (r.order ?? '')
   }
   // The 復元コード that comes with the set, for onPaid.
   const code = useRef<string | undefined>(undefined)
   const finish = async (order: string) => {
-    const r = await api<{ status: string; code?: string }>(`/p/${postId}/pass/finish`, { body: { w: writerKey(), order } })
+    const r = await api<{ status: string; code?: string }>(`/p/${postId}/${item}/finish`, { body: { w: writerKey(), order } })
     if (r.code) code.current = r.code
     return r.status === 'paid'
   }
@@ -56,19 +62,19 @@ export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy }: 
     setBusy(method)
     busyOut.current(true)
     setSaid('')
-    track('pass_checkout_opened', { mode: 'paypal', method })
+    track(`${item}_checkout_opened`, { mode: 'paypal', method })
   }
   function done(method: Method, result: PayResult, info: PayInfo) {
     inFlight.current = false
     setBusy(null)
     busyOut.current(false)
     if (result === 'paid') {
-      track('pass_paid', { mode: 'paypal', method, stamp })
+      track(`${item}_paid`, { mode: 'paypal', method, ...(stamp ? { stamp } : {}), ...(extra.current?.style ? { style: extra.current.style } : {}) })
       paid.current(code.current)
       return
     }
-    if (result === 'cancelled') return track('pass_cancelled', { method })
-    track('pass_failed', { method, code: result, stage: info.stage ?? '', reason: info.reason ?? '' })
+    if (result === 'cancelled') return track(`${item}_cancelled`, { method })
+    track(`${item}_failed`, { method, code: result, stage: info.stage ?? '', reason: info.reason ?? '' })
     setSaid(info.reason === 'pay_limit' ? 'お支払いの回数が多すぎます。また明日お試しください。' : (SAID[result] ?? SAID.failed!))
     // A wallet that didn't go through: the card form is the other way, so it is opened.
     if (method !== 'card' && ready?.card) setCardOpen(true)
@@ -86,13 +92,13 @@ export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy }: 
         // Where no wallet leads, the card form is open from the start.
         setCardOpen(card && !w?.lead)
         setState('ready')
-        track('pass_methods', { wallet: w?.kind ?? 'none', lead: w?.lead ? 1 : 0, form: card ? 1 : 0 })
+        track(`${item}_methods`, { wallet: w?.kind ?? 'none', lead: w?.lead ? 1 : 0, form: card ? 1 : 0 })
       },
       (err) => {
         console.warn('[pay] unavailable', err)
         if (off) return
         setState('none')
-        track('pass_failed', { method: 'none', code: 'sdk' })
+        track(`${item}_failed`, { method: 'none', code: 'sdk' })
       },
     )
     return () => { off = true }
@@ -165,11 +171,11 @@ export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy }: 
           <div className="pay-f" ref={boxes.cvv} aria-label="セキュリティコード" />
         </div>
         <button type="button" className="btn btn-red" disabled={!!busy || !valid} onClick={payCard}>
-          {busy === 'card' ? 'お支払い中…' : `¥${yen}を支払って投函する`}
+          {busy === 'card' ? 'お支払い中…' : (label ?? `¥${yen}を支払って投函する`)}
         </button>
       </div>
     ) : (
-      <button key="card" type="button" className="pay-link" disabled={!!busy} onClick={() => { setCardOpen(true); track('pass_card_opened') }}>
+      <button key="card" type="button" className="pay-link" disabled={!!busy} onClick={() => { setCardOpen(true); track(`${item}_card_opened`) }}>
         クレジットカード・デビットカードで支払う
       </button>
     )

@@ -1,1 +1,4 @@
 IP_SALT=any-random-string
+# 歌の贈りもの (src/server/song.ts): on sale only when PAY=paypal and both keys are set.
+KIE_API_KEY=
+ANTHROPIC_API_KEY=
