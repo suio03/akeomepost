@@ -15,12 +15,12 @@ const SAID: Partial<Record<PayResult, string>> = {
  * the wallet's button comes first, then PayPal in white and the card form behind a link. Elsewhere the card form is
  * open on top, then PayPal, then the wallet's button if the browser has one.
  * `onPaid` runs once the server has given the set; `onBusy` follows a payment in progress, so the sheet stays open.
- * It also sells 歌の贈りもの (`item` 'song'): the order then goes to /song/order with `order` (the style and name), the
+ * It also sells お守り (`item` 'omamori', `order` names the charm) and 歌の贈りもの (`item` 'song'): the order then goes to /song/order with `order` (the style and name), the
  * events are named song_…, and `label` is the card button's text.
  */
 export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, item = 'pass', order, label }: {
   postId: string; clientId: string; live: boolean; yen: number; stamp?: string; onPaid: (code?: string) => void; onBusy: (busy: boolean) => void
-  item?: 'pass' | 'song'; order?: Record<string, string>; label?: string
+  item?: 'pass' | 'song' | 'omamori'; order?: Record<string, string>; label?: string
 }) {
   const [ready, setReady] = useState<{ sdk: PaySdk; wallet: Wallet | null; card: boolean } | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'none'>('loading')
@@ -52,7 +52,7 @@ export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, it
   // The 復元コード that comes with the set, for onPaid.
   const code = useRef<string | undefined>(undefined)
   const finish = async (order: string) => {
-    const r = await api<{ status: string; code?: string }>(`/p/${postId}/${item}/finish`, { body: { w: writerKey(), order } })
+    const r = await api<{ status: string; code?: string }>(`/p/${postId}/${item}/finish`, { body: { ...extra.current, w: writerKey(), order } })
     if (r.code) code.current = r.code
     return r.status === 'paid'
   }
@@ -69,7 +69,7 @@ export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, it
     setBusy(null)
     busyOut.current(false)
     if (result === 'paid') {
-      track(`${item}_paid`, { mode: 'paypal', method, ...(stamp ? { stamp } : {}), ...(extra.current?.style ? { style: extra.current.style } : {}) })
+      track(`${item}_paid`, { mode: 'paypal', method, ...(stamp ? { stamp } : {}), ...(extra.current?.style ? { style: extra.current.style } : {}), ...(extra.current?.charm ? { charm: extra.current.charm } : {}) })
       paid.current(code.current)
       return
     }

@@ -514,6 +514,58 @@ async function fonts(text: string) {
   await Promise.all([document.fonts?.load(f(900, 40), text), document.fonts?.load(f(700, 40), text)]).catch(() => {})
 }
 
+/**
+ * An お守り as a phone wallpaper, 1170×2532: the charm in the lower half (the clock sits above it on a lock screen), its
+ * kind written on the label the way the page writes it, the year, and who gave it to whom.
+ */
+export async function makeCharmPic(p: { kind: string; label: string; from: string; to: string | null; season: number }): Promise<Blob> {
+  const W = 1170, H = 2532
+  const { canvas, ctx } = canvasOf(W, H)
+  const names = p.to ? `${p.to}へ　${p.from}より` : `${p.from}より`
+  const MINCHO = `'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif`
+  const [img] = await Promise.all([loadImage(`/omamori/hd/${p.kind}.webp`), fonts(names)])
+  const g = ctx.createLinearGradient(0, 0, 0, H)
+  g.addColorStop(0, '#2e4577')
+  g.addColorStop(0.62, '#121c37')
+  g.addColorStop(1, '#5a2418')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, W, H)
+  const cx = W / 2, cw = 640, ch = cw * 1.5, top = 900
+  const glow = ctx.createRadialGradient(cx, top + ch / 2, 60, cx, top + ch / 2, 760)
+  glow.addColorStop(0, 'rgba(246,217,138,0.34)')
+  glow.addColorStop(1, 'rgba(246,217,138,0)')
+  ctx.fillStyle = glow
+  ctx.fillRect(0, top - 400, W, ch + 800)
+  if (img) {
+    ctx.save()
+    ctx.shadowColor = 'rgba(0,0,0,0.45)'
+    ctx.shadowBlur = 50
+    ctx.shadowOffsetY = 24
+    ctx.drawImage(img, cx - cw / 2, top, cw, ch)
+    ctx.restore()
+    // The label: the same box the page uses (from the middle down, 21.5% of the height), written top to bottom.
+    const chars = [...p.label]
+    const size = cw * (chars.length <= 3 ? 0.09 : 0.074)
+    const step = size * 1.04
+    ctx.font = `700 ${size}px ${MINCHO}`
+    ctx.fillStyle = '#781e1e'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    const y0 = top + ch * (0.5 + 0.215 / 2) - (step * (chars.length - 1)) / 2
+    chars.forEach((c, i) => ctx.fillText(c, cx, y0 + i * step))
+    ctx.textBaseline = 'alphabetic'
+  }
+  ctx.textAlign = 'center'
+  ctx.font = f(900, 54)
+  shadowText(ctx, `${p.season}年 ${etoOf(p.season)}年`, cx, top + ch + 120, '#f6d98a')
+  fit(ctx, names, W - 200, 46, 700)
+  shadowText(ctx, names, cx, top + ch + 200)
+  ctx.font = f(700, 30)
+  ctx.fillStyle = 'rgba(255,255,255,0.5)'
+  ctx.fillText('akeomepost.com', cx, H - 90)
+  return png(canvas)
+}
+
 /* ---------- brush, paper and the year's animal ---------- */
 
 export const BRUSH = `'Yuji Boku', ${FONT}`

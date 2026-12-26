@@ -78,6 +78,26 @@ export const SONG = {
     { id: 'party', name: 'にぎやかポップ', note: '明るく元気に、お祝いムード', music: 'upbeat J-pop idol pop, bright synths, handclaps, celebratory, energetic and cheerful, sung in 日本語' },
   ],
 } as const
+/**
+ * お守り: a writer pays to hang a charm on their letter. /omamori/<id>.webp is the picture with an empty label; `label`
+ * is written on it by the page. `wish` is what the kind says to the owner. These are our own ornaments, not a shrine's.
+ */
+export const OMAMORI = {
+  yen: 300,
+  kinds: [
+    { id: 'kenko', label: '健康祈願', short: '健康', wish: '元気に一年すごせますように' },
+    { id: 'kaiun', label: '開運招福', short: '開運', wish: 'いいことがたくさんありますように' },
+    { id: 'gokaku', label: '合格祈願', short: '合格', wish: '試験に合格しますように' },
+    { id: 'hissho', label: '必勝祈願', short: '必勝', wish: 'ここ一番で勝てますように' },
+    { id: 'kinun', label: '金運上昇', short: '金運', wish: 'お金に恵まれますように' },
+    { id: 'enmusubi', label: '縁結び', short: '縁結び', wish: 'すてきなご縁がありますように' },
+  ],
+} as const
+export type OmamoriKind = (typeof OMAMORI.kinds)[number]['id']
+export const omamoriKind = (id: unknown) => OMAMORI.kinds.find((k) => k.id === id)
+/** Said wherever a charm is sold. */
+export const OMAMORI_NOTE = 'オリジナルのデジタル飾りです。神社のお守りではありません。'
+
 export type SongStyle = (typeof SONG.styles)[number]['id']
 export const songStyle = (id: unknown) => SONG.styles.find((s) => s.id === id)
 

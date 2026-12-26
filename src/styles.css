@@ -1660,3 +1660,110 @@ a.gift-entry { text-decoration: none; }
 .ask-name input { width: 100%; font: inherit; font-size: 1.05rem; padding: 12px 14px; border: 2px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); }
 .ask-name input:focus { outline: none; border-color: var(--shu); }
 .ask-name .btn { width: 100%; }
+
+/* ---------- お守り: a charm the writer hangs on their letter ---------- */
+.charm { position: relative; display: block; aspect-ratio: 2 / 3; container-type: inline-size; }
+.charm img { width: 100%; height: 100%; display: block; }
+.charm-label {
+  position: absolute; left: 50%; top: 50%; height: 21.5%; transform: translateX(-50%); writing-mode: vertical-rl;
+  display: flex; align-items: center; justify-content: center; white-space: nowrap; line-height: 1; letter-spacing: 0.04em;
+  font-family: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif; font-weight: 700; font-size: 7.4cqw; color: #781e1e;
+}
+.charm[data-n="3"] .charm-label { font-size: 9cqw; }
+@keyframes charm-sway { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
+@keyframes charm-pop { from { transform: translateY(-40px) scale(0.6); opacity: 0; } }
+
+/* On a card in the post: it hangs from the top left corner and sways; the card gets a gold ring. */
+.door-charm {
+  position: absolute; left: -10%; top: -9%; width: 54%; z-index: 5; pointer-events: none; transform-origin: 50% 0;
+  animation: charm-sway 3.2s ease-in-out infinite alternate; filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.45));
+}
+.door-charm.pop { animation: charm-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1), charm-sway 3.2s ease-in-out 0.5s infinite alternate; }
+.door.has-charm { box-shadow: 0 0 0 3px var(--kin), 0 0 16px rgba(235, 184, 74, 0.7); }
+.chip-charm { color: var(--kin-2); }
+
+/* The writer's card: the offer. */
+.notice.charm-gift { max-width: 520px; border: 3px solid var(--kin); display: grid; gap: 8px; text-align: center; }
+.notice.charm-gift h2 { margin: 0; font-size: 1.15rem; text-wrap: balance; }
+.notice.charm-gift > p { margin: 0; }
+.notice.charm-gift > .btn { width: 100%; }
+.charm-sub { color: var(--muted); font-size: 0.9rem; }
+.charm-cap { font-weight: 900; font-size: 0.8rem; color: var(--ink); }
+.charm-fine { font-size: 0.74rem; color: var(--muted); }
+.charm-wish { font-weight: 700; font-size: 0.92rem; color: var(--ink); }
+.charm-scene { background: linear-gradient(#33508a, #1c2b52); border: 2px solid var(--kin); border-radius: 14px; padding: 8px 12% 10px; }
+.charm-scene p { margin: 0; font-size: 0.72rem; font-weight: 700; }
+.charm-plq { color: var(--kin-2); margin-bottom: 12px !important; }
+.charm-hint { color: #cfd6ee; margin-top: 16px !important; }
+.charm-doors { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.charm-door { position: relative; aspect-ratio: 100 / 148; border-radius: 6px; background: linear-gradient(170deg, #fffefa, #f3ead9); box-shadow: 0 3px 0 #cdbb98, 0 6px 8px rgba(0, 0, 0, 0.35); }
+.charm-door:not(.has) { opacity: 0.6; }
+.charm-door.has { box-shadow: 0 0 0 3px var(--kin), 0 0 14px rgba(235, 184, 74, 0.7); }
+.charm-door .hg-from { font-size: 0.6rem; }
+.charm-door .hg-nenga { font-size: 0.5rem; }
+.charm-door .door-tag { background: var(--kin); color: var(--ink); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3); font-size: 0.62rem; padding: 3px 8px; }
+.charm-picks { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+.charm-pick { border: 2px solid transparent; background: #f6f1e7; border-radius: 10px; padding: 4px 2px 3px; cursor: pointer; font: inherit; color: var(--ink); -webkit-tap-highlight-color: transparent; }
+.charm-pick[data-on] { border-color: var(--shu); background: #fff3ec; }
+.charm-pick small { display: block; font-size: 0.62rem; font-weight: 700; line-height: 1.3; margin-top: 2px; white-space: nowrap; }
+.charm-pay-pic { width: 96px; margin: 0 auto; }
+
+/* The song offer folded to one row under the charm card. */
+.song-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; max-width: 520px; margin: 12px auto; padding: 11px 14px; text-align: left;
+  background: var(--paper); color: var(--ink); border: 2px solid var(--line); border-radius: 14px; font: inherit; cursor: pointer;
+}
+.song-row i { font-style: normal; font-size: 1.2rem; color: var(--shu); }
+.song-row span { flex: 1; min-width: 0; }
+.song-row b { display: block; font-size: 0.92rem; }
+.song-row small { display: block; font-size: 0.76rem; color: var(--muted); }
+.song-row u { text-decoration: none; font-size: 1.3rem; color: var(--muted); }
+
+/* Owner, before New Year: what hangs on a sealed letter. */
+.charm-tip { display: flex; gap: 14px; align-items: center; text-align: left; }
+.charm-tip .charm { width: 72px; flex: none; }
+.charm-tip b { font-size: 1.05rem; }
+.charm-tip p { margin: 4px 0 0; font-size: 0.88rem; color: var(--muted); }
+
+/* Owner, opening: the charm drops in. */
+.charm-open {
+  position: relative; overflow: hidden; border-radius: 16px; padding: 26px 14px 14px; text-align: center; color: #fff;
+  background: radial-gradient(circle at 50% 150px, #3a55a0, #121c37 70%);
+}
+.charm-rays {
+  position: absolute; left: 50%; top: 150px; width: 520px; height: 520px; margin: -260px; border-radius: 50%;
+  background: repeating-conic-gradient(rgba(246, 217, 138, 0.22) 0 8deg, transparent 8deg 20deg); animation: charm-spin 18s linear infinite;
+  -webkit-mask: radial-gradient(circle, #000 20%, transparent 68%); mask: radial-gradient(circle, #000 20%, transparent 68%);
+}
+@keyframes charm-spin { to { transform: rotate(360deg); } }
+.charm-big { position: relative; width: 150px; margin: 0 auto; transform-origin: 50% 0; animation: charm-drop 1.1s cubic-bezier(0.3, 1.5, 0.5, 1), charm-sway 3.2s ease-in-out 1.1s infinite alternate; }
+@keyframes charm-drop { from { transform: translateY(-300px) rotate(-14deg); } }
+.charm-txt { position: relative; margin: 14px 0 16px; animation: charm-up 0.6s ease 0.9s both; }
+@keyframes charm-up { from { opacity: 0; transform: translateY(12px); } }
+.charm-txt p { margin: 0; font-size: 0.85rem; color: var(--kin-2); font-weight: 700; }
+.charm-txt h3 { margin: 2px 0; font-size: 1.3rem; color: #fff; }
+.charm-txt em { font-style: normal; font-size: 0.85rem; color: #cfd6ee; }
+.charm-dot { position: absolute; left: 50%; top: 150px; width: 5px; height: 5px; border-radius: 50%; background: var(--kin-2); opacity: 0; animation: charm-spark 1.4s ease-out 1s both; }
+@keyframes charm-spark { 0% { opacity: 1; transform: translate(0, 0) scale(1); } 100% { opacity: 0; transform: translate(var(--x), var(--y)) scale(0.3); } }
+.charm-btns { position: relative; display: flex; gap: 8px; }
+.charm-btns .btn { flex: 1; padding-left: 6px; padding-right: 6px; }
+.charm-open .btn-ghost { background: rgba(255, 255, 255, 0.14); color: #fff; border: 0; box-shadow: none; }
+.charm-shown { position: relative; margin: 0 0 14px; }
+.charm-shown img { width: 46%; border-radius: 12px; display: block; margin: 0 auto 6px; }
+.charm-shown b { font-size: 0.85rem; }
+
+/* In the opened letter: the charm that came with it. */
+.charm-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; margin: 0 0 12px; padding: 8px 12px; text-align: left;
+  background: #fff8e6; color: var(--ink); border: 2px solid var(--kin); border-radius: 12px; font: inherit; cursor: pointer;
+}
+.charm-row .charm { width: 30px; flex: none; }
+.charm-row span { flex: 1; min-width: 0; }
+.charm-row b { display: block; font-size: 0.9rem; }
+.charm-row small { display: block; font-size: 0.74rem; color: var(--muted); }
+.charm-row u { text-decoration: none; font-size: 1.3rem; color: var(--muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .door-charm, .door-charm.pop, .charm-big, .charm-rays, .charm-txt { animation: none; }
+  .charm-dot { display: none; }
+}

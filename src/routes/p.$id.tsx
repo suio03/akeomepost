@@ -16,7 +16,8 @@ import {
 } from '../lib/client'
 import { PassPay } from '../components/PassPay'
 import { SongGift, SongPlayer, type GivenSong, type MySong } from '../components/SongGift'
-import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, PASS, REWARD_THEMES, SPECIAL_STAMPS, THEMES, TONES, STICKERS, STICKER_ART, TOP_STICKERS, etoOf, faceOf, foilOf, isSpecialStamp, isSticker, isUnlocked, lateLine, matsuEnd, PAY_ONCE } from '../lib/shared'
+import { Charm, CharmReveal, OmamoriGift } from '../components/Omamori'
+import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, PASS, REWARD_THEMES, SPECIAL_STAMPS, THEMES, TONES, STICKERS, STICKER_ART, TOP_STICKERS, etoOf, faceOf, foilOf, isSpecialStamp, isSticker, isUnlocked, lateLine, matsuEnd, PAY_ONCE, omamoriKind } from '../lib/shared'
 import { prepareImage, type Prepared } from '../lib/compressImage'
 import { makeArtPic, makeKujiPic } from '../lib/sharePic'
 
@@ -30,8 +31,10 @@ type Letter = {
   hasImage: boolean; image: string | null
   /** 歌の贈りもの, owner only: a song is inside; the song itself once the letter is opened. */
   hasSong?: boolean; song?: GivenSong | null
+  /** お守り: the kind of charm the writer hung on this letter (everyone sees it). */
+  omamori?: string | null
 }
-type MyLetter = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; opened: boolean; replyPost: string | null; image: string | null; song?: MySong | null }
+type MyLetter = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; opened: boolean; replyPost: string | null; image: string | null; song?: MySong | null; omamori?: string | null }
 type Post = {
   id: string; name: string; theme: string; season: number; closed: boolean; isOwner: boolean
   /** When the post was made (ms); given to the owner only. */
@@ -48,12 +51,17 @@ type Post = {
   pay?: 'test' | 'paypal' | null; payClient?: string; payLive?: boolean; pass?: boolean; passCode?: string
   /** 歌の贈りもの: its price where it is on sale. */
   song?: { yen: number } | null
+  /** お守り: its price where it is on sale. */
+  omamori?: { yen: number } | null
 }
-type Opened = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; image: string | null; song?: GivenSong | null }
+type Opened = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; image: string | null; song?: GivenSong | null; omamori?: string | null }
 type Modal =
   | { kind: 'write' }
   | { kind: 'mine' }
-  | { kind: 'open'; letter: Opened }
+  /** `charm`: the letter's お守り is shown first, then the letter. */
+  | { kind: 'open'; letter: Opened; charm?: boolean }
+  /** Owner, before New Year: the お守り on a sealed letter. */
+  | { kind: 'charm'; from: string; charm: string }
   | { kind: 'report' }
   | { kind: 'share' }
   | { kind: 'story'; from: string }
@@ -316,6 +324,7 @@ function PostPage() {
   const unopened = post.letters.filter((l) => !l.opened)
   const withPics = post.letters.filter((l) => l.hasImage).length
   const withSongs = post.letters.filter((l) => l.hasSong).length
+  const withCharms = post.letters.filter((l) => omamoriKind(l.omamori)).length
   // Named kinds of group chat for the owner to send to: on the first screen, and again once 3 letters show it works.
   const groupsOpen = (count === 0 || count >= 3) && sentGroups.length < GROUPS.length
   const canWrite = !post.isOwner && !post.myLetter && !post.closed && count < LIMITS.lettersPerPost
@@ -325,6 +334,10 @@ function PostPage() {
   async function openLetter(l: Letter) {
     if (!post) return
     if (!unlocked) {
+      if (omamoriKind(l.omamori)) {
+        track('omamori_tapped', { charm: l.omamori! })
+        return setModal({ kind: 'charm', from: l.from, charm: l.omamori! })
+      }
       flash(
         l.hasImage
           ? `${l.from}さんの年賀状には、絵が入っています。何の絵かは、${post.season}年1月1日0時のお楽しみ。`
@@ -336,7 +349,7 @@ function PostPage() {
     }
     if (opening !== null) return
     if (l.opened && l.body) {
-      setModal({ kind: 'open', letter: { id: l.id, from: l.from, sticker: l.sticker, greet: l.greet, tone: l.tone, design: l.design, body: l.body, image: l.image, song: l.song } })
+      setModal({ kind: 'open', letter: { id: l.id, from: l.from, sticker: l.sticker, greet: l.greet, tone: l.tone, design: l.design, body: l.body, image: l.image, song: l.song, omamori: l.omamori } })
       return
     }
     // The card swings open while the letter is fetched; the letter shows once both are done.
@@ -349,7 +362,7 @@ function PostPage() {
       track('letter_opened')
       // Opened on this screen at once, whether or not the reload gets through.
       setPost((p) => p && { ...p, letters: p.letters.map((x) => (x.id === l.id ? { ...x, ...r.letter, opened: true } : x)) })
-      setModal({ kind: 'open', letter: r.letter })
+      setModal({ kind: 'open', letter: r.letter, charm: !!omamoriKind(r.letter.omamori) })
       load()
     } catch (e) {
       flash(errorText(e))
@@ -513,6 +526,7 @@ function PostPage() {
             {post.isOwner && unlocked && count > 0 && <span className="chip">開封 {count - unopened.length}/{count}</span>}
             {post.isOwner && withPics > 0 && <span className="chip chip-pic">{PICTURE}絵入り {withPics}通</span>}
             {post.isOwner && withSongs > 0 && <span className="chip">♪ 歌つき {withSongs}通</span>}
+            {withCharms > 0 && <span className="chip chip-charm">お守り {withCharms}つ</span>}
           </div>
           {!unlocked && <Countdown target={post.unlockAt} skew={skew} />}
         </div>
@@ -759,12 +773,24 @@ function PostPage() {
         <OpenModal
           post={post}
           letter={modal.letter}
+          charmFirst={!!modal.charm}
           next={unopened.find((l) => l.id !== modal.letter.id) ?? null}
           reply={post.letters.find((l) => l.id === modal.letter.id) ?? null}
           onNext={(l) => { setModal(null); openLetter(l) }}
           onClose={() => { setModal(null); load() }}
           flash={flash}
         />
+      )}
+      {modal?.kind === 'charm' && (
+        <Sheet title={`${modal.from}さんから`} onClose={() => setModal(null)}>
+          <div className="charm-tip">
+            <Charm kind={modal.charm} />
+            <div>
+              <b>{omamoriKind(modal.charm)!.label}のお守り</b>
+              <p>年賀状についています。{post.season}年1月1日0時に、年賀状と一緒に開けられます。</p>
+            </div>
+          </div>
+        </Sheet>
       )}
       {modal?.kind === 'report' && <ReportModal post={post} onClose={() => setModal(null)} flash={flash} />}
       {modal?.kind === 'qa' && (
@@ -1225,7 +1251,9 @@ function Envelope({
   if (l.mine) cls.push('mine')
   if (fresh && !open) cls.push('fresh')
   if (isSpecialStamp(l.sticker)) cls.push('sp')
-  const label = `${l.from}さんの年賀状${l.hasImage ? '・絵入り' : ''}${open ? '（開封済み）' : ready ? '（開封できます）' : '（封をしています）'}`
+  const charm = omamoriKind(l.omamori)
+  if (charm && !open) cls.push('has-charm')
+  const label = `${l.from}さんの年賀状${l.hasImage ? '・絵入り' : ''}${charm ? `・${charm.label}のお守りつき` : ''}${open ? '（開封済み）' : ready ? '（開封できます）' : '（封をしています）'}`
   const tag = l.mine ? 'あなた' : ready && !opening ? '開けて！' : fresh ? '新着' : ''
   return (
     <button type="button" className={cls.join(' ')} onClick={onClick} aria-label={label} data-sp={foilOf(l.sticker) ?? undefined}>
@@ -1241,6 +1269,7 @@ function Envelope({
       {open && <span className="door-tag from">{l.from}</span>}
       {!open && tag && <span className="door-tag">{tag}</span>}
       {!open && l.hasImage && <span className="door-pic">{PICTURE}</span>}
+      {charm && <Charm kind={charm.id} className="door-charm" />}
     </button>
   )
 }
@@ -1356,11 +1385,20 @@ function ReplyPrompt({
   const sealed = unlocked
     ? 'ポストの持ち主がすぐに開けられます。開封されるまでは書き直せます。'
     : `${post.season}年1月1日0時にポストの持ち主が開けます。元旦までは何度でも書き直せます。`
+  const charmSale = !!post.omamori && !!post.payClient
   const songGift = (
+    <>
+    <OmamoriGift
+      postId={post.id} owner={ownerName(post.name)} from={letter.from} sticker={letter.sticker} given={letter.omamori ?? null}
+      sale={post.omamori ?? null} clientId={post.payClient} live={!!post.payLive} reload={reload}
+      plaque={`${post.season}年 元旦`} hint={unlocked ? '年賀状と一緒に開けられます' : '元旦まで封をしています'}
+    />
     <SongGift
+      fold={charmSale && !letter.omamori}
       postId={post.id} letter={letter.id} owner={ownerName(post.name)} from={letter.from} body={letter.body} opened={letter.opened} song={letter.song ?? null}
       sale={post.song ?? null} clientId={post.payClient} live={!!post.payLive} reload={reload}
     />
+    </>
   )
   if (letter.replyPost) {
     if (!justWrote) return <>{songGift}<KujiCard post={post} /></>
@@ -2606,11 +2644,13 @@ function MineModal({
 const savePicture = (blob: Blob, name: string) => savePictures([blob], name)
 
 function OpenModal({
-  post, letter, next, reply, onNext, onClose, flash,
+  post, letter, charmFirst, next, reply, onNext, onClose, flash,
 }: {
-  post: Post; letter: Opened; next: Letter | null; reply: Letter | null; onNext: (l: Letter) => void; onClose: () => void
+  post: Post; letter: Opened; charmFirst: boolean; next: Letter | null; reply: Letter | null; onNext: (l: Letter) => void; onClose: () => void
   flash: (t: string) => void
 }) {
+  const charm = omamoriKind(letter.omamori)
+  const [reveal, setReveal] = useState(charmFirst && !!charm)
   const [confirmDel, setConfirmDel] = useState(false)
   const [reporting, setReporting] = useState(false)
   const [shown, setShown] = useState<{ url: string; credit: boolean } | null>(null)
@@ -2638,10 +2678,24 @@ function OpenModal({
   if (reporting) {
     return <LetterReport post={post} letter={letter} onBack={() => setReporting(false)} onDone={() => { onClose(); flash('報告しました。この年賀状はポストから消えました。') }} />
   }
+  if (reveal && letter.omamori) {
+    return (
+      <ModalFrame onClose={onClose} center>
+        <CharmReveal kind={letter.omamori} from={letter.from} to={ownerName(post.name)} season={post.season} onRead={() => setReveal(false)} />
+      </ModalFrame>
+    )
+  }
   return (
     <ModalFrame onClose={onClose} center>
       <p className="modal-kicker">謹賀新年</p>
       <h2>{letter.from}さんから</h2>
+      {charm && (
+        <button type="button" className="charm-row" onClick={() => setReveal(true)}>
+          <Charm kind={charm.id} />
+          <span><b>{charm.label}のお守り</b><small>もう一度見る・壁紙にして保存</small></span>
+          <u aria-hidden="true">›</u>
+        </button>
+      )}
       {letter.song && <SongPlayer key={letter.id} postId={post.id} letter={letter.id} song={letter.song} access={{ k }} who="owner" from={letter.from} auto />}
       {foilOf(letter.sticker) && (
         <p className="kinen-note">

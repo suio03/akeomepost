@@ -77,10 +77,13 @@ export function SongPlayer({ postId, letter, song, access, who, from, auto }: {
  * to hear, then payment; the song is then made (about a minute, the page asks how it stands) and plays here. The
  * owner hears it when the letter is opened.
  */
-export function SongGift({ postId, letter, owner, from, body, opened, song: first, sale, clientId, live, reload }: {
+export function SongGift({ postId, letter, owner, from, body, opened, song: first, sale, clientId, live, reload, fold }: {
   postId: string; letter: number; owner: string | null; from: string; body: string | null; opened: boolean; song: MySong | null
   sale: { yen: number } | null; clientId?: string; live: boolean; reload: () => void
+  /** The offer starts as one row (お守り is the card above it) and opens into the card on a tap. */
+  fold?: boolean
 }) {
+  const [folded, setFolded] = useState(!!fold)
   const [song, setSong] = useState(first)
   const [style, setStyle] = useState<SongStyle>('wafu')
   const [playing, setPlaying] = useState<SongStyle | null>(null)
@@ -96,8 +99,8 @@ export function SongGift({ postId, letter, owner, from, body, opened, song: firs
 
   useEffect(() => { if (first) setSong(first) }, [first])
   useEffect(() => {
-    if (offer) track('song_offer_shown')
-  }, [offer])
+    if (offer) track('song_offer_shown', { fold: fold ? 1 : 0 })
+  }, [offer, fold])
   useEffect(() => () => audio.current?.pause(), [])
 
   // While the song is being made: ask how it stands, a few seconds after each answer.
@@ -188,6 +191,15 @@ export function SongGift({ postId, letter, owner, from, body, opened, song: firs
         )}
         {said && <p className="pay-said" role="alert">{said}</p>}
       </div>
+    )
+  }
+  if (folded) {
+    return (
+      <button type="button" className="song-row" onClick={() => { setFolded(false); track('song_row_opened') }}>
+        <i aria-hidden="true">♪</i>
+        <span><b>歌も贈れます</b><small>年賀状が1曲の歌になります　¥{sale!.yen}</small></span>
+        <u aria-hidden="true">›</u>
+      </button>
     )
   }
   return (

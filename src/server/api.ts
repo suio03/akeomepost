@@ -1,6 +1,6 @@
 import { waitUntil } from 'cloudflare:workers'
 import {
-  IDLE_DAYS, LIMITS, PASS, SONG, clean, cleanBody, hasContactOrLink, isKanji, isDesign, isGreet, isReportReason, isSpecialStamp, isSticker, isTheme, isTone, isUnlocked, songStyle, themeNeeds, seasonEnd, seasonFor, unlockAt,
+  IDLE_DAYS, LIMITS, OMAMORI, PASS, SONG, clean, cleanBody, hasContactOrLink, isKanji, isDesign, isGreet, isReportReason, isSpecialStamp, isSticker, isTheme, isTone, isUnlocked, omamoriKind, songStyle, themeNeeds, seasonEnd, seasonFor, unlockAt,
 } from '../lib/shared'
 import { sniff, stripMetadata } from './image'
 import { createPassOrder, finishPassOrder, paySetup, type PayEnv } from './paypal'
@@ -229,6 +229,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   const hasPass = async () => !!(await passRow())
   /** 歌の贈りもの is sold here: payments are on and the song makers' keys are set. */
   const songSale = payMode === 'paypal' && songOn(env)
+  /** お守り is sold here: payments are on. */
+  const charmSale = payMode === 'paypal'
   /** This writer's letter in this post. */
   const myLetterId = async () =>
     writerHash
@@ -259,6 +261,11 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     // 歌の贈りもの: the songs of this post's letters, by letter.
     const songs = new Map(
       (isOwner || mine ? (await env.DB.prepare('SELECT * FROM songs WHERE post_id = ?').bind(id).all<SongRow>()).results : []).map((r) => [r.letter_id, r]),
+    )
+    // お守り: the charms hung on this post's letters, by letter. Everyone sees them.
+    const charms = new Map(
+      (await env.DB.prepare("SELECT letter_id, kind FROM omamori WHERE post_id = ? AND status = 'paid'").bind(id).all<{ letter_id: number; kind: string }>())
+        .results.map((r) => [r.letter_id, r.kind]),
     )
     // Owner: which friends' posts this browser has already written back to.
     const replyIds = isOwner ? [...new Set(list.map((l) => l.reply_post).filter((x): x is string => !!x))] : []
@@ -292,6 +299,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       // 先に出す年賀状: whether the post still waits for the friend it was made for, and whether this visitor is its sender.
       // 歌の贈りもの: on sale here (its price), or null.
       song: songSale ? { yen: SONG.yen } : null,
+      // お守り: on sale here (its price), or null.
+      omamori: charmSale ? { yen: OMAMORI.yen } : null,
       gift: post.gift_writer ? { waiting: !!post.gift_hash, mine: writerHash === post.gift_writer } : null,
       letters: list.map((l) => ({
         id: l.id,
@@ -310,13 +319,14 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
         // A song is a surprise too: before the letter is opened the owner only learns that one is inside.
         hasSong: isOwner && songs.get(l.id)?.status === 'done',
         song: isOwner && l.opened_at ? ownerSong(songs.get(l.id)) : null,
+        omamori: charms.get(l.id) ?? null,
         replyPost: isOwner ? l.reply_post : null,
         replied: isOwner && !!l.reply_post && replied.has(l.reply_post),
       })),
       myLetter: mine
         ? {
             id: mine.id, from: mine.from_name, sticker: mine.sticker, greet: mine.greet, tone: mine.tone, design: mine.design, body: mine.body, opened: !!mine.opened_at,
-            replyPost: mine.reply_post, image: imageVersion(mine.image), song: writerSong(songs.get(mine.id)),
+            replyPost: mine.reply_post, image: imageVersion(mine.image), song: writerSong(songs.get(mine.id)), omamori: charms.get(mine.id) ?? null,
           }
         : null,
     })
@@ -500,6 +510,69 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     return json({ status: 'failed', reason: done.reason })
   }
 
+  // POST /api/p/:id/omamori/order — a writer starts paying for a charm on their letter: the kind is kept with the letter
+  // and PayPal's order is made. One charm per letter.
+  if (rest === '/omamori/order' && req.method === 'POST') {
+    if (!charmSale) return fail('not_found', 404)
+    const lid = await myLetterId()
+    if (!lid) return fail('bad_writer')
+    const charm = omamoriKind(body.charm)
+    if (!charm) return fail('bad_charm')
+    const have = await env.DB.prepare('SELECT status FROM omamori WHERE letter_id = ?').bind(lid).first<{ status: string }>()
+    if (have && have.status !== 'unpaid') return json({ pass: true })
+    const kind = body.kind === 'card' || body.kind === 'applepay' || body.kind === 'googlepay' ? body.kind : 'paypal'
+    const tries = await env.DB.prepare(
+      'SELECT SUM(writer_hash = ?1) w, COUNT(*) ip FROM pass_orders WHERE created_at > ?3 AND (writer_hash = ?1 OR ip_hash = ?2)',
+    ).bind(writerHash, ipHash, dayAgo()).first<{ w: number | null; ip: number }>()
+    if ((tries?.w ?? 0) >= LIMITS.payTriesPerWriterPerDay || (tries?.ip ?? 0) >= LIMITS.payTriesPerIpPerDay) return fail('pay_limit', 429)
+    const now = Date.now()
+    await env.DB.prepare(
+      `INSERT INTO omamori (letter_id, post_id, writer_hash, kind, status, created_at, updated_at) VALUES (?,?,?,?,'unpaid',?,?)
+       ON CONFLICT (letter_id) DO UPDATE SET kind = excluded.kind, updated_at = excluded.updated_at WHERE status = 'unpaid'`,
+    ).bind(lid, id, writerHash, charm.id, now, now).run()
+    const ref = randomId(14)
+    // The kind is part of what the order is for, so a payment can only give the charm it was made for.
+    const order = await createPassOrder(env, {
+      ref, customId: `omamori:${lid}:${charm.id}:${writerHash}`, yen: OMAMORI.yen, kind,
+      description: `お守り ${post.season}`, returnUrl: `${url.origin}/p/${id}`,
+    })
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO pass_orders (order_id, ref, writer_hash, season, kind, yen, status, ip_hash, created_at, updated_at, item, letter_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+    ).bind(order, ref, writerHash, post.season, kind, OMAMORI.yen, 'created', ipHash, now, now, 'omamori', lid).run()
+    return json({ order })
+  }
+
+  // POST /api/p/:id/omamori/finish — after the buyer approved: capture PayPal's order; the charm then hangs on the
+  // letter. The order must be for this writer's letter and the kind it names.
+  if (rest === '/omamori/finish' && req.method === 'POST') {
+    if (!charmSale) return fail('not_found', 404)
+    const lid = await myLetterId()
+    if (!lid) return fail('bad_writer')
+    if (typeof body.order !== 'string' || !/^[A-Z0-9]{8,32}$/.test(body.order)) return fail('bad_order')
+    const charm = omamoriKind(body.charm)
+    if (!charm) return fail('bad_charm')
+    const done = await finishPassOrder(env, body.order, `omamori:${lid}:${charm.id}:${writerHash}`, OMAMORI.yen)
+    const now = Date.now()
+    if (done.status === 'paid') {
+      const [given] = await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO omamori (letter_id, post_id, writer_hash, kind, status, created_at, updated_at) VALUES (?,?,?,?,'paid',?,?)
+           ON CONFLICT (letter_id) DO UPDATE SET kind = excluded.kind, status = 'paid', updated_at = excluded.updated_at WHERE status = 'unpaid'`,
+        ).bind(lid, id, writerHash, charm.id, now, now),
+        env.DB.prepare('UPDATE pass_orders SET status = ?, capture = ?, reason = NULL, updated_at = ? WHERE order_id = ?')
+          .bind(done.held ? 'held' : 'paid', done.capture, now, body.order),
+      ])
+      if (given.meta.changes && env.PAYPAL_ENV === 'live') {
+        const o = await env.DB.prepare('SELECT kind FROM pass_orders WHERE order_id = ?').bind(body.order).first<{ kind: string }>()
+        sendRevenue(req, OMAMORI.yen, { item: 'omamori', charm: charm.id, provider: 'paypal', method: o?.kind ?? '' })
+      }
+      return json({ status: 'paid' })
+    }
+    await env.DB.prepare("UPDATE pass_orders SET status = 'failed', reason = ?, updated_at = ? WHERE order_id = ? AND status = 'created'")
+      .bind(done.reason.slice(0, 60), now, body.order).run()
+    return json({ status: 'failed', reason: done.reason })
+  }
+
   // GET /api/p/:id/song — the writer's song as it stands. Asking moves a paid song on: the words are written, the music
   // is started, and when it is ready both versions are kept. The page asks every few seconds while it is being made.
   if (rest === '/song' && req.method === 'GET') {
@@ -647,7 +720,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       env.DB.prepare('DELETE FROM letters WHERE id = ?').bind(l.id),
     ])
     await dropImages(env, [l.image])
-    await dropSongs(env, { letter: l.id })
+    await dropExtras(env, { letter: l.id })
     return json({ ok: true })
   }
 
@@ -671,7 +744,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     if (isOwner) {
       const gone = await env.DB.prepare('DELETE FROM letters WHERE post_id = ? AND id = ? RETURNING image').bind(id, lid).first<{ image: string | null }>()
       await dropImages(env, [gone?.image])
-      await dropSongs(env, { letter: lid })
+      await dropExtras(env, { letter: lid })
       return json({ ok: true })
     }
     if (!writerHash) return fail('forbidden', 403)
@@ -680,7 +753,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     ).bind(id, lid, writerHash).first<{ image: string | null }>()
     if (!gone) return fail('not_found', 404)
     await dropImages(env, [gone.image])
-    await dropSongs(env, { letter: lid })
+    await dropExtras(env, { letter: lid })
     return json({ ok: true })
   }
 
@@ -696,7 +769,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       .bind(id, lid).first<{ id: number; from_name: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; image: string | null }>()
     if (!l) return fail('not_found', 404)
     const song = ownerSong(await env.DB.prepare('SELECT * FROM songs WHERE letter_id = ?').bind(l.id).first<SongRow>())
-    return json({ letter: { id: l.id, from: l.from_name, sticker: l.sticker, greet: l.greet, tone: l.tone, design: l.design, body: l.body, image: imageVersion(l.image), song } })
+    const omamori = (await env.DB.prepare("SELECT kind FROM omamori WHERE letter_id = ? AND status = 'paid'").bind(l.id).first<{ kind: string }>())?.kind ?? null
+    return json({ letter: { id: l.id, from: l.from_name, sticker: l.sticker, greet: l.greet, tone: l.tone, design: l.design, body: l.body, image: imageVersion(l.image), song, omamori } })
   }
 
   // POST /api/p/:id/settings — the owner stops or reopens new letters (`closed`), changes the post's look (`theme`), writes the wish (`wish`), or takes a character off the board (`dropKanji`).
@@ -791,9 +865,15 @@ export async function cleanup(env: Env) {
   return old.results.length
 }
 
-/** Removes a post's pictures and songs from R2 (and the songs' rows). */
+/** Removes what was bought for one letter (`letter`) or for every letter of a post (`post`): songs with their files, charms. */
+async function dropExtras(env: Env, by: { letter: number } | { post: string }) {
+  await dropSongs(env, by)
+  await env.DB.prepare(`DELETE FROM omamori WHERE ${'letter' in by ? 'letter_id' : 'post_id'} = ?`).bind('letter' in by ? by.letter : by.post).run()
+}
+
+/** Removes a post's pictures and songs from R2 (and the rows of its songs and charms). */
 async function dropPostImages(env: Env, postId: string) {
-  await dropSongs(env, { post: postId })
+  await dropExtras(env, { post: postId })
   const r = await env.DB.prepare('SELECT image FROM letters WHERE post_id = ? AND image IS NOT NULL').bind(postId).all<{ image: string }>()
   await dropImages(env, r.results.map((x) => x.image))
 }
