@@ -81,9 +81,9 @@ export type Wallet = { kind: WalletKind; sdk: any; config: any; client?: any; le
 /**
  * Apple Pay wherever the browser has it (an iPhone, an iPad, Safari on a Mac); else Google Pay on Android and in
  * Chrome and its kin on a computer. Not in an app's own browser on Android ("; wv)"): the sheet usually can't open
- * there. Null where neither is ready, or the PayPal account may not take it on this domain.
+ * there. Null where neither is ready, or the PayPal account may not take it on this domain; undefined when asking failed.
  */
-export async function walletFor(sdk: PaySdk, live: boolean): Promise<Wallet | null> {
+export async function walletFor(sdk: PaySdk, live: boolean): Promise<Wallet | null | undefined> {
   try {
     const ua = navigator.userAgent
     const w = window as any
@@ -108,7 +108,7 @@ export async function walletFor(sdk: PaySdk, live: boolean): Promise<Wallet | nu
     return result ? { kind: 'googlepay', sdk: gp, config, client, lead: /Android.+Mobile/i.test(ua) } : null
   } catch (err) {
     console.warn('[pay] wallet unavailable', err)
-    return null
+    return undefined
   }
 }
 
@@ -209,6 +209,28 @@ function payWithApple(ap: Wallet, yen: number, label: string, create: Create, fi
     session.oncancel = () => { if (!authorized && !aborted) resolve('cancelled') }
     session.begin()
   })
+}
+
+/** What the pay sheet needs before it can draw its buttons. */
+export type PayReady = { sdk: PaySdk; wallet: Wallet | null; card: boolean }
+let preparing: Promise<PayReady> | undefined
+
+/**
+ * Loads the SDK and finds the ways to pay, once per page. An offer calls it as it comes into view, so the buttons are
+ * there when the sheet opens. A failed load, or a wallet that couldn't be asked about, is not kept: the sheet asks again.
+ */
+export function preparePay(clientId: string, live: boolean): Promise<PayReady> {
+  if (preparing) return preparing
+  const drop = () => { if (preparing === p) preparing = undefined }
+  const p: Promise<PayReady> = (async () => {
+    const sdk = await loadPay(clientId)
+    const wallet = await walletFor(sdk, live)
+    if (wallet === undefined) drop()
+    return { sdk, wallet: wallet ?? null, card: cardEligible(sdk) }
+  })()
+  preparing = p
+  p.catch(drop)
+  return p
 }
 
 export type CardForm = { pay: (info: PayInfo) => Promise<PayResult>; close: () => void }

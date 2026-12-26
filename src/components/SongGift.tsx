@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, errorText, track, writerKey } from '../lib/client'
 import { PAY_ONCE, SONG, type SongStyle } from '../lib/shared'
-import { PassPay } from './PassPay'
+import { PassPay, usePrepay } from './PassPay'
 import { Sheet } from './Share'
 
 /** A letter's song as its writer sees it (GET /api/p/:id/song). */
@@ -95,6 +95,7 @@ export function SongGift({ postId, letter, owner, from, body, opened, song: firs
   const audio = useRef<HTMLAudioElement | null>(null)
   const making = song?.status === 'making'
   const offer = !song && !!sale && !!clientId
+  const prepay = usePrepay(clientId, live)
   const who = owner ? `${owner}さん` : 'ポストの持ち主'
 
   useEffect(() => { if (first) setSong(first) }, [first])
@@ -203,7 +204,7 @@ export function SongGift({ postId, letter, owner, from, body, opened, song: firs
     )
   }
   return (
-    <div className="notice song-gift">
+    <div className="notice song-gift" ref={prepay}>
       <h2><span aria-hidden="true">♪</span> 年賀状を歌にして贈る</h2>
       <p className="song-cap">{who}がひらくと、こう届いて歌が流れます</p>
       <div className="song-scene">

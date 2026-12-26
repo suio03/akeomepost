@@ -15,6 +15,7 @@ import {
   ownerUrl, postUrl, rememberOwned, savePictures, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, groupsSent, markGroupSent, resendDone, markResendDone, markLinkSent, markSendStep, sendStepDue, type InApp,
 } from '../lib/client'
 import { PassPay } from '../components/PassPay'
+import { preparePay } from '../lib/pay'
 import { SongGift, SongPlayer, type GivenSong, type MySong } from '../components/SongGift'
 import { Charm, CharmReveal, OmamoriGift } from '../components/Omamori'
 import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, PASS, REWARD_THEMES, SPECIAL_STAMPS, THEMES, TONES, STICKERS, STICKER_ART, TOP_STICKERS, etoOf, faceOf, foilOf, isSpecialStamp, isSticker, isUnlocked, lateLine, matsuEnd, PAY_ONCE, omamoriKind } from '../lib/shared'
@@ -2063,6 +2064,10 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
   )
   const special = isSpecialStamp(sticker)
   useEffect(() => { if (special) track('stamp_wall_shown', { pass: pass ? 1 : 0 }) }, [special])
+  // A 記念切手 is chosen but not bought yet: the ways to pay load now, so they are there when the pay sheet opens.
+  useEffect(() => {
+    if (special && !pass && post.pay === 'paypal' && post.payClient) preparePay(post.payClient, !!post.payLive).catch(() => {})
+  }, [special, pass, post.pay, post.payClient, post.payLive])
   const [faceOpen, setFaceOpen] = useState(false)
   // The other stamps: open from the start when the letter already carries one of them.
   const [moreStamps, setMoreStamps] = useState(() => !isSpecialStamp(sticker) && !TOP_STICKERS.includes(sticker))

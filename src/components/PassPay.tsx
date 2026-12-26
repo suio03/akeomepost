@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api, track, writerKey } from '../lib/client'
-import { cardEligible, loadPay, mountCard, mountPayPal, payWithWallet, walletFor, type CardForm, type PayInfo, type PayResult, type PaySdk, type Wallet } from '../lib/pay'
+import { mountCard, mountPayPal, payWithWallet, preparePay, type CardForm, type PayInfo, type PayReady, type PayResult } from '../lib/pay'
 
 type Method = 'applepay' | 'googlepay' | 'card' | 'paypal'
 
@@ -8,6 +8,20 @@ const SAID: Partial<Record<PayResult, string>> = {
   declined: 'お支払いができませんでした。別のカードやお支払い方法をお試しください。',
   failed: 'お支払いを確認できませんでした。もう一度お試しください。二重に請求されることはありません。',
   invalid: 'カード情報をもう一度ご確認ください。',
+}
+
+/** A ref for an offer's card: the ways to pay start loading as the card comes near the screen, before the sheet is opened. */
+export function usePrepay(clientId: string | undefined, live: boolean) {
+  return useCallback((el: HTMLElement | null) => {
+    if (!el || !clientId) return
+    const io = new IntersectionObserver((seen) => {
+      if (!seen.some((e) => e.isIntersecting)) return
+      io.disconnect()
+      preparePay(clientId, live).catch(() => {})
+    }, { rootMargin: '200px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [clientId, live])
 }
 
 /**
@@ -22,7 +36,7 @@ export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, it
   postId: string; clientId: string; live: boolean; yen: number; stamp?: string; onPaid: (code?: string) => void; onBusy: (busy: boolean) => void
   item?: 'pass' | 'song' | 'omamori'; order?: Record<string, string>; label?: string
 }) {
-  const [ready, setReady] = useState<{ sdk: PaySdk; wallet: Wallet | null; card: boolean } | null>(null)
+  const [ready, setReady] = useState<PayReady | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'none'>('loading')
   const [cardOpen, setCardOpen] = useState(false)
   const [valid, setValid] = useState(false)
@@ -83,12 +97,11 @@ export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, it
   useEffect(() => {
     let off = false
     setState('loading')
-    loadPay(clientId).then(
-      async (sdk) => {
-        const w = await walletFor(sdk, live)
+    preparePay(clientId, live).then(
+      (r) => {
         if (off) return
-        const card = cardEligible(sdk)
-        setReady({ sdk, wallet: w, card })
+        const { wallet: w, card } = r
+        setReady(r)
         // Where no wallet leads, the card form is open from the start.
         setCardOpen(card && !w?.lead)
         setState('ready')

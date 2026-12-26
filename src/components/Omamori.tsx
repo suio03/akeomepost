@@ -3,7 +3,7 @@ import { savePictures, track } from '../lib/client'
 import { OMAMORI, OMAMORI_NOTE, PAY_ONCE, omamoriKind, type OmamoriKind } from '../lib/shared'
 import { makeCharmPic } from '../lib/sharePic'
 import { Hagaki } from './Hagaki'
-import { PassPay } from './PassPay'
+import { PassPay, usePrepay } from './PassPay'
 import { Sheet } from './Share'
 
 /** One お守り: the picture with its kind written on the empty label. Sized by its width. */
@@ -32,6 +32,7 @@ export function OmamoriGift({ postId, owner, from, sticker, given, sale, clientI
   const [done, setDone] = useState<string | null>(given)
   useEffect(() => { if (given) setDone(given) }, [given])
   const offer = !done && !!sale && !!clientId
+  const prepay = usePrepay(clientId, live)
   useEffect(() => {
     if (offer) track('omamori_offer_shown')
   }, [offer])
@@ -64,7 +65,7 @@ export function OmamoriGift({ postId, owner, from, sticker, given, sale, clientI
     )
   }
   return (
-    <div className="notice charm-gift">
+    <div className="notice charm-gift" ref={prepay}>
       <h2>年賀状と一緒に、お守りを贈りませんか？</h2>
       <p className="charm-sub">あなたの年賀状に、お守りがかかります。</p>
       <p className="charm-cap">{who}には、こう見えます</p>
