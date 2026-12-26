@@ -7,6 +7,12 @@ const MAX_ERRORS = 5
 const scrub = (message: string) => message.replace(/[^\s@]+@[^\s@]+/g, '<email>').replace(/\d{4,}/g, '<number>').slice(0, 160)
 
 /**
+ * Errors of the scripts Instagram's in-app browser puts into every page (its bridge to the app, its autofill), not
+ * ours: those who had them wrote letters as usual (31 of 39), and they were nearly all of js_error.
+ */
+const NOT_OURS = /Java object is gone|_AutofillCallbackHandler/
+
+/**
  * What tells us where a visitor got stuck, once per page load:
  * - js_error: a script error or a promise nobody caught (message, file);
  * - page_reloaded: the page came by reload or back/forward rather than a link, and whether a letter was left
@@ -17,7 +23,7 @@ export function Diagnostics() {
   useEffect(() => {
     let errors = 0
     const report = (message: string, source: string) => {
-      if (errors++ >= MAX_ERRORS) return
+      if (NOT_OURS.test(message) || errors++ >= MAX_ERRORS) return
       track('js_error', { message: scrub(message), source })
     }
     const onError = (e: ErrorEvent) => {

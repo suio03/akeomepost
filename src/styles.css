@@ -1554,6 +1554,8 @@ a.gift-entry { text-decoration: none; }
 .pay-paypal { min-height: 48px; position: relative; z-index: 0; }
 .pay-paypal[data-off] { opacity: 0.5; pointer-events: none; }
 .pay-said { margin: 0; font: 700 0.86rem var(--body); color: #b3261e; }
+.pay-note { margin: 0; font: 700 0.86rem var(--body); }
+.pay-note:empty { display: none; }
 .pay-fine { margin: 0; font-size: 0.72rem; color: var(--muted); }
 
 /* Writing with a 記念切手: the card being written turns to the same foil paper as its envelope on the wall. */

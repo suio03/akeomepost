@@ -42,6 +42,8 @@ export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, it
   const [valid, setValid] = useState(false)
   const [busy, setBusy] = useState<Method | null>(null)
   const [said, setSaid] = useState('')
+  // Back from PayPal without paying: the ways that need no PayPal account are pointed out.
+  const [noAccount, setNoAccount] = useState(false)
   const [tries, setTries] = useState(0)
   const boxes = { number: useRef<HTMLDivElement>(null), expiry: useRef<HTMLDivElement>(null), cvv: useRef<HTMLDivElement>(null) }
   const paypalBox = useRef<HTMLDivElement>(null)
@@ -76,6 +78,7 @@ export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, it
     setBusy(method)
     busyOut.current(true)
     setSaid('')
+    setNoAccount(false)
     track(`${item}_checkout_opened`, { mode: 'paypal', method })
   }
   function done(method: Method, result: PayResult, info: PayInfo) {
@@ -87,7 +90,14 @@ export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, it
       paid.current(code.current)
       return
     }
-    if (result === 'cancelled') return track(`${item}_cancelled`, { method })
+    if (result === 'cancelled') {
+      track(`${item}_cancelled`, { method })
+      if (method === 'paypal' && (ready?.wallet || ready?.card)) {
+        setNoAccount(true)
+        if (ready.card) setCardOpen(true)
+      }
+      return
+    }
     track(`${item}_failed`, { method, code: result, stage: info.stage ?? '', reason: info.reason ?? '' })
     setSaid(info.reason === 'pay_limit' ? 'お支払いの回数が多すぎます。また明日お試しください。' : (SAID[result] ?? SAID.failed!))
     // A wallet that didn't go through: the card form is the other way, so it is opened.
@@ -194,12 +204,14 @@ export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, it
     )
   )
   const paypal = <div key="paypal" className="pay-paypal" ref={paypalBox} data-off={busy && busy !== 'paypal' ? '' : undefined} />
+  const others = [wallet && (wallet.kind === 'applepay' ? 'Apple Pay' : 'Google Pay'), ready?.card && 'カード'].filter(Boolean).join('か')
+  const note = <p key="note" className="pay-note" role="status">{noAccount && `PayPalのアカウントがなくても、${others}で払えます。`}</p>
   return (
     <div className="pay" aria-busy={state === 'loading' || !!busy}>
       {state === 'loading' && <p className="hint">お支払い方法を読み込み中…</p>}
       {lead
-        ? [walletButton, <p key="or" className="pay-or">または</p>, paypal, card]
-        : [card, paypal, walletButton]}
+        ? [walletButton, <p key="or" className="pay-or">または</p>, paypal, note, card]
+        : [card, paypal, note, walletButton]}
       {(busy === 'applepay' || busy === 'googlepay') && <p className="hint">お支払い中…</p>}
       {said && <p className="pay-said" role="alert">{said}</p>}
       {state === 'ready' && <p className="pay-fine">カード情報はPayPalが安全に処理し、このサイトには保存されません。PayPalアカウントは不要です。</p>}
