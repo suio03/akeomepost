@@ -10,7 +10,8 @@ const scrub = (message: string) => message.replace(/[^\s@]+@[^\s@]+/g, '<email>'
  * What tells us where a visitor got stuck, once per page load:
  * - js_error: a script error or a promise nobody caught (message, file);
  * - page_reloaded: the page came by reload or back/forward rather than a link, and whether a letter was left
- *   half-written on it (a pull-to-refresh or an in-app browser reloading by itself closes the letter form).
+ *   half-written on it (a pull-to-refresh or an in-app browser reloading by itself closes the letter form);
+ * - the session recorder (lib/replay.ts), loaded when the browser is idle so it never competes with the first render.
  */
 export function Diagnostics() {
   useEffect(() => {
@@ -37,9 +38,16 @@ export function Diagnostics() {
       }
     } catch {}
 
+    let idleId: number | undefined
+    if (import.meta.env.PROD && !navigator.webdriver) {
+      const start = () => void import('../lib/replay').then((m) => m.startReplay()).catch(() => {})
+      const idle = window.requestIdleCallback ?? ((fn: () => void) => window.setTimeout(fn, 1500))
+      idleId = idle(start, { timeout: 4000 })
+    }
     return () => {
       window.removeEventListener('error', onError)
       window.removeEventListener('unhandledrejection', onRejection)
+      if (idleId !== undefined) (window.cancelIdleCallback ?? clearTimeout)(idleId)
     }
   }, [])
   return null
