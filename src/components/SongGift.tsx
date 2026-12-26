@@ -131,12 +131,9 @@ export function SongGift({ postId, letter, owner, opened, song: first, sale, cli
     a.src = `/song/sample-${id}.mp3`
     a.onended = () => setPlaying(null)
     a.play().then(() => setPlaying(id), () => setPlaying(null))
-    setStyle(id)
-    track('song_sample_played', { style: id })
-  }
-  function pick(id: SongStyle) {
     if (id !== style) track('song_style_picked', { style: id })
     setStyle(id)
+    track('song_sample_played', { style: id })
   }
   function openPay() {
     audio.current?.pause()
@@ -195,20 +192,21 @@ export function SongGift({ postId, letter, owner, opened, song: first, sale, cli
       <p>{who}が年賀状をひらいた瞬間、あなたのことばが歌になって流れます。</p>
       <div className="song-styles" role="radiogroup" aria-label="曲調">
         {SONG.styles.map((s) => (
-          <div key={s.id} className="song-style" data-on={style === s.id ? '' : undefined}>
-            <button type="button" className="song-play" aria-label={`${s.name}のサンプルを${playing === s.id ? '止める' : '聴く'}`} onClick={() => sample(s.id)}>
-              <PlayIcon on={playing === s.id} />
-            </button>
-            <button type="button" className="song-pick" role="radio" aria-checked={style === s.id} onClick={() => pick(s.id)}>
+          <button
+            key={s.id} type="button" className="song-style" role="radio" aria-checked={style === s.id} data-on={style === s.id ? '' : undefined}
+            aria-label={`${s.name}。${s.note}。${playing === s.id ? 'サンプルを止める' : 'サンプルを聴く'}`} onClick={() => sample(s.id)}
+          >
+            <span className="song-play" aria-hidden="true"><PlayIcon on={playing === s.id} /></span>
+            <span className="song-pick">
               <b>{s.name}</b>
-              <small>{s.note}</small>
-            </button>
-          </div>
+              <small>{playing === s.id ? '再生中… もう一度押すと止まります' : s.note}</small>
+            </span>
+          </button>
         ))}
       </div>
       <button type="button" className="btn btn-red" onClick={openPay}>この曲調で贈る　¥{sale!.yen}</button>
       <p className="song-fine pay-once">{PAY_ONCE}</p>
-      <p className="song-fine">税込。▶ はサビのサンプルです。</p>
+      <p className="song-fine">税込。曲調を押すと、サビのサンプルが流れます。</p>
       <p className="song-fine">年賀状はもう届いています。歌はお好みでどうぞ。</p>
       {sheet && (
         <Sheet title="歌の贈りもの" onClose={() => { if (!paying) { setSheet(false); track('song_pay_closed') } }}>
