@@ -1653,3 +1653,10 @@ a.gift-entry { text-decoration: none; }
 .song-tap { margin: 0; font-size: 0.8rem; color: var(--kin-2); }
 .song-lyric { margin: 0; white-space: pre-line; font-size: 0.9rem; line-height: 1.9; color: rgba(255, 255, 255, 0.85); max-height: 9.5em; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.4) transparent; }
 .notice.song-gift .song-now { margin: 0; }
+
+/* The name asked for after 投函 was pressed without one. */
+.ask-name { display: grid; gap: 12px; }
+.ask-name p { margin: 0; font-size: 0.9rem; color: var(--muted); }
+.ask-name input { width: 100%; font: inherit; font-size: 1.05rem; padding: 12px 14px; border: 2px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); }
+.ask-name input:focus { outline: none; border-color: var(--shu); }
+.ask-name .btn { width: 100%; }

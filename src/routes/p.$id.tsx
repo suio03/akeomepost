@@ -2030,6 +2030,8 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
   const [moreStamps, setMoreStamps] = useState(() => !isSpecialStamp(sticker) && !TOP_STICKERS.includes(sticker))
   // Which blank field stopped 投函: said beside it, since in-app browsers often hide the browser's own bubble.
   const [missing, setMissing] = useState<'body' | 'from' | null>(null)
+  // The name asked for in a sheet of its own; null while the sheet is shut.
+  const [askName, setAskName] = useState<string | null>(null)
   const bodyEl = useRef<HTMLTextAreaElement>(null)
   const fromEl = useRef<HTMLInputElement>(null)
   useEffect(() => () => { if (pick?.kind === 'new') URL.revokeObjectURL(pick.url) }, [pick])
@@ -2056,6 +2058,12 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
     e.preventDefault()
     const blank = !body.trim() ? 'body' : !from.trim() ? 'from' : null
     setMissing(blank)
+    if (blank === 'from') {
+      // The name is the one thing most often forgotten (1 writer in 6): ask for it here, over the letter, and go on.
+      track('letter_invalid', { field: blank })
+      setAskName('')
+      return
+    }
     if (blank) {
       track('letter_invalid', { field: blank })
       const el = blank === 'body' ? bodyEl.current : fromEl.current
@@ -2069,6 +2077,22 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
       return
     }
     void send(sticker)
+  }
+  /** The name asked for after 投函 was pressed without one: fills 差出人 and posts the letter. */
+  function sendNamed(e: React.FormEvent) {
+    e.preventDefault()
+    const name = (askName ?? '').trim()
+    if (!name) return
+    setFrom(name)
+    setMissing(null)
+    setAskName(null)
+    track('letter_name_given')
+    if (isSpecialStamp(sticker) && !pass) {
+      track('pass_offer_shown', { stamp: sticker })
+      setOffer(true)
+      return
+    }
+    void send(sticker, name)
   }
   /** 買って投函する: pay for the set, then post the letter as it is. */
   async function buy() {
@@ -2132,7 +2156,7 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
     setSticker(plain.current)
     void send(plain.current)
   }
-  async function send(sticker: string) {
+  async function send(sticker: string, name: string = from) {
     setBusy(true)
     setError('')
     setAgain(0)
@@ -2144,7 +2168,7 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
     const alive = () => open.current
     try {
       const r = await sendPatiently(
-        () => api<{ updated?: boolean }>(`/p/${post.id}/letter`, { body: { w: writerKey(), from, sticker, greet, tone, design, body } }),
+        () => api<{ updated?: boolean }>(`/p/${post.id}/letter`, { body: { w: writerKey(), from: name, sticker, greet, tone, design, body } }),
         wait, alive,
       )
       saved = true
@@ -2152,7 +2176,7 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
       forgetDraft(post.id)
       if (pick?.kind === 'new') await sendPatiently(() => uploadImage(post.id, pick.prep.blob), wait, alive)
       else if (!pick && mine?.image) await api(`/p/${post.id}/letter/image`, { method: 'DELETE', body: { w: writerKey() } })
-      saveFrom(from.trim())
+      saveFrom(name.trim())
       rememberWritten(post.id, post.name)
       // A first try can arrive while its answer is lost: the next one then comes back as a rewrite of a letter that is new.
       const updated = !!r.updated && !!mine
@@ -2380,6 +2404,15 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
       </form>
     </ModalFrame>
     {/* Over the letter, not instead of it: what was written stays as it is underneath. */}
+    {askName !== null && (
+      <Sheet title="差出人のおなまえ" onClose={() => { setAskName(null); track('letter_name_closed') }}>
+        <form className="ask-name" onSubmit={sendNamed}>
+          <p>だれからの年賀状か、{ownerName(post.name) ?? 'ポストの持ち主'}に伝わる名前を入れてください。</p>
+          <input autoFocus value={askName} maxLength={LIMITS.from} onChange={(e) => setAskName(e.target.value)} placeholder="なまえ・ニックネーム" aria-label="差出人のおなまえ" enterKeyHint="send" />
+          <button className="btn btn-red" disabled={!askName.trim()}>{mine ? 'この名前で書き直す' : 'この名前で投函する'}</button>
+        </form>
+      </Sheet>
+    )}
     {help && (
       <Sheet title="質問・アイデア" onClose={() => setHelp(false)}>
         <Questions from="letter" />
