@@ -28,7 +28,7 @@ function ago(at: number, now: number) {
  * 質問・アイデア: anyone can ask how something works or wish for a feature, and read the answers. Replies are one level
  * deep; the site's own answers carry 運営. Loaded after the page, so the home page itself stays static.
  */
-export function Questions({ from = 'home' }: { from?: 'home' | 'post' | 'letter' }) {
+export function Questions({ from = 'home' }: { from?: 'home' | 'post' | 'letter' | 'header' }) {
   const inSheet = from !== 'home'
   const [items, setItems] = useState<Item[] | null>(null)
   const [total, setTotal] = useState(0)
@@ -79,7 +79,7 @@ export function Questions({ from = 'home' }: { from?: 'home' | 'post' | 'letter'
       )}
     </>
   )
-  // On a post page it opens in a sheet, which carries the title; the answers below show it's a real person replying.
+  // Away from the home page's section it opens in a sheet, which carries the title; the answers below show it's a real person replying.
   if (inSheet) {
     return (
       <div className="qa qa-sheet" data-nosnippet="">

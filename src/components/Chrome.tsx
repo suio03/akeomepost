@@ -1,5 +1,7 @@
 import { Link } from '@tanstack/react-router'
-import { useMemo } from 'react'
+import { useMemo, useState, type ComponentType, type MouseEvent } from 'react'
+import { createPortal } from 'react-dom'
+import { track } from '../lib/client'
 import { Sticker } from './Sticker'
 
 /** The mark: the first sunrise over the sea on an indigo tile with a gold rim and a thick bottom edge, same as the favicon. */
@@ -49,15 +51,44 @@ export function Header() {
         <nav className="nav">
           <a href="/#how" className="hide-sm">つかい方</a>
           <a href="/#faq" className="hide-sm">よくある質問</a>
-          <Link to="/nengajo-template">
+          <Link to="/nengajo-template" className="hide-xs">
             <span className="hide-sm">年賀状</span>テンプレ<span className="hide-sm">ート</span>
           </Link>
-          <a href="/#qa" className="hide-xs">質問箱</a>
+          <AskLink />
           <Link to="/my">マイポスト</Link>
         </nav>
       </div>
       <div className="mizuhiki" aria-hidden="true" />
     </header>
+  )
+}
+
+/**
+ * 質問 in the header of every page, phones included: it opens over the page the visitor is stuck on. The sheet is loaded
+ * when tapped; without it (no script yet, or a failed load) the link goes to the same section on the home page.
+ */
+function AskLink() {
+  const [Ask, setAsk] = useState<ComponentType<{ onClose: () => void }> | null>(null)
+  const [open, setOpen] = useState(false)
+  const ask = (e: MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return
+    e.preventDefault()
+    track('qa_opened', { from: 'header' })
+    setOpen(true)
+    if (!Ask) import('./AskSheet').then((m) => setAsk(() => m.AskSheet)).catch(() => { location.href = '/#qa' })
+  }
+  return (
+    <>
+      <a href="/#qa" className="nav-ask" onClick={ask}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.6L3 21l1.9-5.6A8.5 8.5 0 1 1 21 11.5z" />
+          <path d="M10 9.4a2.5 2.5 0 0 1 4.8.8c0 1.6-2.4 2.1-2.4 3.2M12.4 16v.01" />
+        </svg>
+        質問
+      </a>
+      {/* In the body: the header sits below the bars that stick to the bottom of a post page. */}
+      {open && Ask && createPortal(<Ask onClose={() => setOpen(false)} />, document.body)}
+    </>
   )
 }
 
