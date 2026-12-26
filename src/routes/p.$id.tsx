@@ -1358,7 +1358,7 @@ function ReplyPrompt({
     : `${post.season}年1月1日0時にポストの持ち主が開けます。元旦までは何度でも書き直せます。`
   const songGift = (
     <SongGift
-      postId={post.id} letter={letter.id} owner={ownerName(post.name)} opened={letter.opened} song={letter.song ?? null}
+      postId={post.id} letter={letter.id} owner={ownerName(post.name)} from={letter.from} body={letter.body} opened={letter.opened} song={letter.song ?? null}
       sale={post.song ?? null} clientId={post.payClient} live={!!post.payLive} reload={reload}
     />
   )
@@ -2011,6 +2011,20 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
   // The ordinary stamp to go back to when the set is turned down.
   const plain = useRef<string>(isSpecialStamp(sticker) ? STICKERS[0] : sticker)
   if (!isSpecialStamp(sticker)) plain.current = sticker
+  // The owner's post in small, with this letter shining between two ordinary ones: what a 記念切手 does over there.
+  const wall = (
+    <div className="kinen-wall" aria-hidden="true">
+      {[plain.current, sticker, 'ume'].map((s, i) => (
+        <span key={i} className={`door filled c${i + 1}${i === 1 ? ' sp' : ''}`} data-sp={i === 1 ? foilOf(s) ?? undefined : undefined}>
+          <span className="door-leaf">
+            <span className="leaf-face leaf-front"><Hagaki from={i === 1 ? from.trim() || 'あなた' : 'ともだち'} sticker={s} /></span>
+          </span>
+        </span>
+      ))}
+    </div>
+  )
+  const special = isSpecialStamp(sticker)
+  useEffect(() => { if (special) track('stamp_wall_shown', { pass: pass ? 1 : 0 }) }, [special])
   const [faceOpen, setFaceOpen] = useState(false)
   // The other stamps: open from the start when the letter already carries one of them.
   const [moreStamps, setMoreStamps] = useState(() => !isSpecialStamp(sticker) && !TOP_STICKERS.includes(sticker))
@@ -2293,13 +2307,14 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
                     </button>
                   ))}
                 </div>
-                {!pass && (
-                  <p className="hint">
-                    {isSpecialStamp(sticker)
-                      ? 'カードも封筒も、この紙で届きます。'
-                      : '金箔とオーロラの6枚。タップでお試し。'}
-                  </p>
+                {special && (
+                  <>
+                    <p className="kinen-note kinen-see">{ownerName(post.name) ?? 'ポスト'}のポストでは、こう見えます</p>
+                    {wall}
+                    <p className="hint kinen-you">まんなかが、あなたの年賀状です。</p>
+                  </>
                 )}
+                {!pass && !special && <p className="hint">金箔とオーロラの6枚。タップでお試し。</p>}
                 {pass && code && (codeOpen ? (
                   <>
                     {codeBox('form')}
@@ -2382,15 +2397,7 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
         ) : (
         <div className="kinen-offer">
           {/* What is bought, as it will look in the post: their own envelope in foil between two plain ones. */}
-          <div className="kinen-wall" aria-hidden="true">
-            {[plain.current, sticker, 'ume'].map((s, i) => (
-              <span key={i} className={`door filled c${i + 1}${i === 1 ? ' sp' : ''}`} data-sp={i === 1 ? foilOf(s) ?? undefined : undefined}>
-                <span className="door-leaf">
-                  <span className="leaf-face leaf-front"><Hagaki from={i === 1 ? from.trim() || 'あなた' : 'ともだち'} sticker={s} /></span>
-                </span>
-              </span>
-            ))}
-          </div>
+          {wall}
           <p className="kinen-note">{ownerName(post.name) ?? 'ポスト'}のポストで、あなたの1通がこう光ります</p>
           <p className="kinen-price">¥{PASS.yen}<small>（税込）</small></p>
           <p className="pay-once">{PAY_ONCE}</p>
