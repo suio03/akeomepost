@@ -59,6 +59,9 @@ export const PASS = { yen: 500 } as const
  * 歌の贈りもの: a writer pays to have their letter sung for the post's owner, in one of three styles. Two versions are
  * made. `music` is what the song maker is told; /song/sample-<id>.mp3 is the chorus of a song in that style.
  */
+/** Said next to every price: what a payment here is not. */
+export const PAY_ONCE = '1回かぎりのお支払い・自動更新なし・登録不要'
+
 export const SONG = {
   yen: 900,
   /** Runs per song, counting the first: a song that fails this often stops and is refunded by hand. */

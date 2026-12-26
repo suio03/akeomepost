@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, errorText, track, writerKey } from '../lib/client'
-import { SONG, type SongStyle } from '../lib/shared'
+import { PAY_ONCE, SONG, type SongStyle } from '../lib/shared'
 import { PassPay } from './PassPay'
 import { Sheet } from './Share'
 
@@ -21,38 +21,61 @@ const PlayIcon = ({ on }: { on: boolean }) => (
   </svg>
 )
 
-/** Both versions of a song with the words under them. `who` says who is listening, for the count of plays. */
-export function SongPlayers({ postId, letter, song, access, who }: {
-  postId: string; letter: number; song: { lyrics: string | null; tracks: string[] }; access: { k: string } | { w: string }; who: 'writer' | 'owner'
+/**
+ * A song with its words: one player made of a button, a line that fills and the lyrics. `who` says who is listening,
+ * for the count of plays. With `auto` it starts as soon as it is shown (the owner has just tapped the envelope); a
+ * browser that refuses sound without a tap of its own leaves the button to press.
+ */
+export function SongPlayer({ postId, letter, song, access, who, from, auto }: {
+  postId: string; letter: number; song: { title: string | null; lyrics: string | null; tracks: string[] }
+  access: { k: string } | { w: string }; who: 'writer' | 'owner'; from?: string; auto?: boolean
 }) {
-  const box = useRef<HTMLDivElement>(null)
-  // One at a time: starting a version stops the other.
-  const onPlay = (n: number) => (e: React.SyntheticEvent<HTMLAudioElement>) => {
-    box.current?.querySelectorAll('audio').forEach((a) => a !== e.currentTarget && a.pause())
-    track('song_played', { who, v: n })
+  const audio = useRef<HTMLAudioElement>(null)
+  const [on, setOn] = useState(false)
+  const [at, setAt] = useState(0)
+  const started = useRef(false)
+  useEffect(() => {
+    const a = audio.current
+    if (auto && a) a.play().then(() => track('song_played', { who, auto: 1 }), () => {})
+    return () => a?.pause()
+  }, [auto, who])
+  const toggle = () => {
+    const a = audio.current
+    if (!a) return
+    if (!a.paused) return a.pause()
+    a.play().then(() => { if (!started.current) track('song_played', { who, auto: 0 }) }, () => {})
   }
+  const seek = (e: React.MouseEvent<HTMLDivElement>) => {
+    const a = audio.current
+    if (!a || !a.duration) return
+    const r = e.currentTarget.getBoundingClientRect()
+    a.currentTime = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * a.duration
+  }
+  if (!song.tracks[0]) return null
   return (
-    <div className="song-players" ref={box}>
-      {song.tracks.map((v, i) => (
-        <label key={v}>
-          <span>{song.tracks.length > 1 ? `バージョン${i + 1}` : '歌'}</span>
-          <audio controls preload="none" src={songUrl(postId, letter, i + 1, v, access)} onPlay={onPlay(i + 1)} />
-        </label>
-      ))}
-      {song.lyrics && (
-        <details className="song-words">
-          <summary>歌詞を見る</summary>
-          <p>{song.lyrics.replace(/^\[[^\]]+\]\n?/gm, '').trim()}</p>
-        </details>
-      )}
+    <div className="song-now" data-on={on ? '' : undefined}>
+      {from && <p className="song-from"><span aria-hidden="true">♪</span> {from}さんから歌の贈りもの</p>}
+      {song.title && <h3>{song.title}</h3>}
+      <div className="song-bars" aria-hidden="true"><i /><i /><i /><i /><i /></div>
+      <div className="song-ctl">
+        <button type="button" className="song-pp" aria-label={on ? '歌を止める' : '歌を聴く'} onClick={toggle}><PlayIcon on={on} /></button>
+        <div className="song-line" onClick={seek}><i style={{ width: `${at * 100}%` }} /></div>
+      </div>
+      {!on && at === 0 && <p className="song-tap">▶ を押すと歌が流れます</p>}
+      {song.lyrics && <p className="song-lyric">{song.lyrics.replace(/^\[[^\]]+\]\n?/gm, '').trim()}</p>}
+      <audio
+        ref={audio} preload={auto ? 'auto' : 'none'} src={songUrl(postId, letter, 1, song.tracks[0], access)}
+        onPlay={() => { started.current = true; setOn(true) }} onPause={() => setOn(false)} onEnded={() => { setOn(false); setAt(0) }}
+        onTimeUpdate={(e) => setAt(e.currentTarget.duration ? e.currentTarget.currentTime / e.currentTarget.duration : 0)}
+      />
     </div>
   )
 }
 
 /**
  * 歌の贈りもの, on the writer's page after their letter is in the post: three styles, each with the chorus of a sample
- * to hear, then payment; the song is then made (about a minute, the page asks how it stands) and both versions play
- * here. The owner hears them when the letter is opened.
+ * to hear, then payment; the song is then made (about a minute, the page asks how it stands) and plays here. The
+ * owner hears it when the letter is opened.
  */
 export function SongGift({ postId, letter, owner, opened, song: first, sale, clientId, live, reload }: {
   postId: string; letter: number; owner: string | null; opened: boolean; song: MySong | null
@@ -138,7 +161,7 @@ export function SongGift({ postId, letter, owner, opened, song: first, sale, cli
       <div className="notice song-gift">
         <h2><span aria-hidden="true">♪</span> 歌ができました</h2>
         <p>{opened ? `${who}に届いています。` : `${who}が年賀状をひらくと、この歌が流れます。`}</p>
-        <SongPlayers postId={postId} letter={letter} song={song} access={{ w: writerKey() }} who="writer" />
+        <SongPlayer postId={postId} letter={letter} song={song} access={{ w: writerKey() }} who="writer" />
       </div>
     )
   }
@@ -169,7 +192,7 @@ export function SongGift({ postId, letter, owner, opened, song: first, sale, cli
   return (
     <div className="notice song-gift">
       <h2><span aria-hidden="true">♪</span> 年賀状を歌にして贈る</h2>
-      <p>あなたの年賀状のことばが、{who}のための歌になります。まずは聴いて、曲調を選んでください。</p>
+      <p>{who}が年賀状をひらいた瞬間、あなたのことばが歌になって流れます。</p>
       <div className="song-styles" role="radiogroup" aria-label="曲調">
         {SONG.styles.map((s) => (
           <div key={s.id} className="song-style" data-on={style === s.id ? '' : undefined}>
@@ -184,12 +207,15 @@ export function SongGift({ postId, letter, owner, opened, song: first, sale, cli
         ))}
       </div>
       <button type="button" className="btn btn-red" onClick={openPay}>この曲調で贈る　¥{sale!.yen}</button>
-      <p className="song-fine">税込。2バージョン届きます。サンプルはサビの部分です。</p>
+      <p className="song-fine pay-once">{PAY_ONCE}</p>
+      <p className="song-fine">税込。▶ はサビのサンプルです。</p>
+      <p className="song-fine">年賀状はもう届いています。歌はお好みでどうぞ。</p>
       {sheet && (
         <Sheet title="歌の贈りもの" onClose={() => { if (!paying) { setSheet(false); track('song_pay_closed') } }}>
           <div className="kinen-offer song-pay">
-            <p className="kinen-what">{SONG.styles.find((s) => s.id === style)!.name}・2バージョン</p>
+            <p className="kinen-what">{SONG.styles.find((s) => s.id === style)!.name}の歌を1曲</p>
             <p className="kinen-price">¥{sale!.yen}<small>（税込）</small></p>
+            <p className="pay-once">{PAY_ONCE}</p>
             <label className="song-name">
               <span>歌の中での呼び名</span>
               <input value={callName} onChange={(e) => setCallName(e.target.value)} maxLength={SONG.callName} placeholder="例：みさき" autoComplete="off" />

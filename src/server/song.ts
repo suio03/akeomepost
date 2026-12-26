@@ -205,7 +205,8 @@ export async function advanceSong(env: SongEnv, letterId: number, to: string): P
     if (!claim.meta.changes) return rowOf(env, letterId)
     try {
       const keys: string[] = []
-      for (const [i, url] of run.urls.entries()) {
+      // The maker sings two takes of each run; the gift is one song, so the first is kept.
+      for (const [i, url] of run.urls.slice(0, 1).entries()) {
         const res = await fetch(url, { signal: AbortSignal.timeout(30_000) })
         if (!res.ok) throw new Error(`audio ${res.status}`)
         const key = `songs/${row.post_id}-${letterId}-${i + 1}-${crypto.randomUUID().slice(0, 8)}`

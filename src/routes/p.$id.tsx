@@ -15,8 +15,8 @@ import {
   ownerUrl, postUrl, rememberOwned, savePictures, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, groupsSent, markGroupSent, resendDone, markResendDone, markLinkSent, markSendStep, sendStepDue, type InApp,
 } from '../lib/client'
 import { PassPay } from '../components/PassPay'
-import { SongGift, SongPlayers, type GivenSong, type MySong } from '../components/SongGift'
-import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, PASS, REWARD_THEMES, SPECIAL_STAMPS, THEMES, TONES, STICKERS, STICKER_ART, TOP_STICKERS, etoOf, faceOf, foilOf, isSpecialStamp, isSticker, isUnlocked, lateLine, matsuEnd } from '../lib/shared'
+import { SongGift, SongPlayer, type GivenSong, type MySong } from '../components/SongGift'
+import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, PASS, REWARD_THEMES, SPECIAL_STAMPS, THEMES, TONES, STICKERS, STICKER_ART, TOP_STICKERS, etoOf, faceOf, foilOf, isSpecialStamp, isSticker, isUnlocked, lateLine, matsuEnd, PAY_ONCE } from '../lib/shared'
 import { prepareImage, type Prepared } from '../lib/compressImage'
 import { makeArtPic, makeKujiPic } from '../lib/sharePic'
 
@@ -2393,6 +2393,7 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
           </div>
           <p className="kinen-note">{ownerName(post.name) ?? 'ポスト'}のポストで、あなたの1通がこう光ります</p>
           <p className="kinen-price">¥{PASS.yen}<small>（税込）</small></p>
+          <p className="pay-once">{PAY_ONCE}</p>
           <p className="kinen-what">金箔とオーロラの切手{SPECIAL_STAMPS.length}枚。この冬に書く年賀状すべてに使えます。</p>
           {post.pay === 'test' && <p className="hint">テスト中：お金はかかりません。</p>}
           {post.pay === 'paypal' && post.payClient ? (
@@ -2601,6 +2602,7 @@ function OpenModal({
     <ModalFrame onClose={onClose} center>
       <p className="modal-kicker">謹賀新年</p>
       <h2>{letter.from}さんから</h2>
+      {letter.song && <SongPlayer key={letter.id} postId={post.id} letter={letter.id} song={letter.song} access={{ k }} who="owner" from={letter.from} auto />}
       {foilOf(letter.sticker) && (
         <p className="kinen-note">
           <span className="kinen-stamp" data-foil={foilOf(letter.sticker)}><Sticker s={letter.sticker} decorative /></span>
@@ -2624,12 +2626,6 @@ function OpenModal({
         </>
       )}
       <div className="note-paper">{letter.body}</div>
-      {letter.song && (
-        <div className="letter-song">
-          <h3><span aria-hidden="true">♪</span> {letter.from}さんから歌の贈りもの</h3>
-          <SongPlayers postId={post.id} letter={letter.id} song={letter.song} access={{ k }} who="owner" />
-        </div>
-      )}
       {reply?.replyPost && !reply.replied && (
         <Link
           to="/p/$id"
