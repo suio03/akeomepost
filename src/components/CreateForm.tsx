@@ -48,6 +48,8 @@ export function CreateForm({
           () => track('reply_linked', { via: 'new' }),
           () => {},
         )
+        // The new post's page offers an お守り for the letter just written (experiment invite_first).
+        try { localStorage.setItem(`ap_wrote_to:${r.id}`, replyTo) } catch {}
       }
       navigate({ to: '/p/$id', params: { id: r.id }, search: { new: 1 } })
     } catch (err) {

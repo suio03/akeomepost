@@ -18,7 +18,7 @@ import { PassPay } from '../components/PassPay'
 import { preparePay } from '../lib/pay'
 import { SongGift, SongPlayer, type GivenSong, type MySong } from '../components/SongGift'
 import { Charm, CharmReveal, OmamoriGift } from '../components/Omamori'
-import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, PASS, REWARD_THEMES, SPECIAL_STAMPS, THEMES, TONES, STICKERS, STICKER_ART, TOP_STICKERS, etoOf, faceOf, foilOf, isSpecialStamp, isSticker, isUnlocked, lateLine, matsuEnd, PAY_ONCE, omamoriKind } from '../lib/shared'
+import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, PASS, REWARD_THEMES, SPECIAL_STAMPS, THEMES, TONES, STICKERS, STICKER_ART, TOP_STICKERS, etoOf, faceOf, foilOf, isSpecialStamp, isSticker, isUnlocked, lateLine, matsuEnd, PAY_ONCE, OMAMORI, omamoriKind } from '../lib/shared'
 import { prepareImage, type Prepared } from '../lib/compressImage'
 import { makeArtPic, makeKujiPic } from '../lib/sharePic'
 
@@ -610,6 +610,8 @@ function PostPage() {
             </div>
           </div>
         )}
+
+        {post.isOwner && !unlocked && <CharmCarried id={post.id} />}
 
         {/* Sending first: a letter of the owner's own, to a friend who has no post yet. */}
         {post.isOwner && !unlocked && (
@@ -1365,6 +1367,63 @@ function MiniPost({ name, theme, owner, plain }: { name: string; theme: string; 
   )
 }
 
+/** The arm of experiment invite_first for this browser, drawn once and kept. */
+function inviteArm(): 'gift_first' | 'invite_first' {
+  const KEY = 'ak_exp_invite_first'
+  try {
+    const kept = localStorage.getItem(KEY)
+    if (kept === 'gift_first' || kept === 'invite_first') return kept
+    const drawn = Math.random() < 0.5 ? 'gift_first' : 'invite_first'
+    localStorage.setItem(KEY, drawn)
+    return drawn
+  } catch {
+    return 'gift_first'
+  }
+}
+
+/**
+ * Experiment invite_first, on the post a writer made right after their letter: making it took them away from the page
+ * that sells the お守り, so the offer follows them here as one row under the send buttons; a tap opens the same card.
+ * `id`: this new post. The post written to is the one CreateForm noted for it.
+ */
+function CharmCarried({ id }: { id: string }) {
+  const [to, setTo] = useState<Post | null>(null)
+  const [open, setOpen] = useState(false)
+  const load = useCallback(async () => {
+    let wrote: string | null = null
+    try { wrote = localStorage.getItem(`ap_wrote_to:${id}`) } catch {}
+    if (!wrote || !/^[a-z0-9]{8}$/.test(wrote) || inviteArm() !== 'invite_first') return
+    try {
+      setTo(await api<Post>(`/p/${wrote}?${new URLSearchParams({ w: writerKey() })}`))
+    } catch {}
+  }, [id])
+  useEffect(() => { load() }, [load])
+  const letter = to?.myLetter
+  const offer = !!to && !!letter && !letter.opened && !to.closed && !!to.omamori && !!to.payClient
+  const row = offer && !letter.omamori && !open
+  useEffect(() => {
+    if (row) track('omamori_row_shown')
+  }, [row])
+  if (!to || !letter || (!open && !row)) return null
+  const owner = ownerName(to.name)
+  if (!open) {
+    return (
+      <button type="button" className="song-row" onClick={() => { setOpen(true); track('omamori_row_opened') }}>
+        <Charm kind={OMAMORI.kinds[0].id} className="row-charm" />
+        <span><b>{owner ? `${owner}さん` : '友だち'}への年賀状に、お守りを贈れます</b><small>さっき投函した年賀状にかかります　¥{to.omamori!.yen}</small></span>
+        <u aria-hidden="true">›</u>
+      </button>
+    )
+  }
+  return (
+    <OmamoriGift
+      postId={to.id} owner={owner} from={letter.from} sticker={letter.sticker} given={letter.omamori ?? null}
+      sale={to.omamori ?? null} clientId={to.payClient} live={!!to.payLive} reload={load}
+      plaque={`${to.season}年 元旦`} hint={isUnlocked(to.season) ? '年賀状と一緒に開けられます' : '元旦まで封をしています'}
+    />
+  )
+}
+
 function ReplyPrompt({
   post, letter, justWrote, flash, reload, onMine,
 }: { post: Post; letter: MyLetter; justWrote: boolean; flash: (t: string) => void; reload: () => void; onMine: () => void }) {
@@ -1381,6 +1440,14 @@ function ReplyPrompt({
   useEffect(() => {
     if (proof && justWrote) track('peers_shown', { n: post.peers })
   }, [proof, justWrote, post.peers])
+
+  // Experiment invite_first: the paid gifts (charm, song) sat above the invitation to make a post, and after they went
+  // on sale the share of writers who made one fell from about 33% to 25%. Half the writers get the invitation first.
+  const [arm] = useState(inviteArm)
+  const asked = !letter.replyPost
+  useEffect(() => {
+    if (asked) track('experiment_exposure', { experiment: 'invite_first', arm })
+  }, [asked, arm])
 
   const unlocked = isUnlocked(post.season)
   const sealed = unlocked
@@ -1435,6 +1502,7 @@ function ReplyPrompt({
 
   const owner = ownerName(post.name)
   const who = owner ?? '持ち主'
+  const inviteFirst = arm === 'invite_first'
   return (
     <>
       <div className="sent-row" role="status">
@@ -1450,7 +1518,7 @@ function ReplyPrompt({
           {letter.opened ? '見る' : '書き直す'}
         </button>
       </div>
-      {songGift}
+      {!inviteFirst && songGift}
       <div className="notice reply-prompt" id="reply">
         {mine ? (
           <>
@@ -1486,6 +1554,7 @@ function ReplyPrompt({
           </>
         )}
       </div>
+      {inviteFirst && songGift}
       {/* Under the invitation: nearly everyone who makes a post after writing does so within two minutes, so the fortune mustn't come first. */}
       <KujiCard post={post} />
     </>
