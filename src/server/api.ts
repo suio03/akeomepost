@@ -1,6 +1,6 @@
 import { waitUntil } from 'cloudflare:workers'
 import {
-  IDLE_DAYS, LIMITS, OMAMORI, PASS, SONG, SPECIAL, clean, GACHA, cardLines, cleanBody, hasContactOrLink, isKanji, isDesign, isGreet, isReportReason, isSticker, isTheme, isTone, isUnlocked, omamoriKind, songStyle, themeNeeds, seasonEnd, seasonFor, unlockAt,
+  IDLE_DAYS, LIMITS, OMAMORI, PASS, SONG, SPECIAL, clean, GACHA, cardLines, cleanBody, hasContactOrLink, isKanji, isDesign, isGreet, isReportReason, isSticker, isTheme, isTone, isUnlocked, omamoriKind, omamoriCode, omamoriGradeById, songStyle, themeNeeds, seasonEnd, seasonFor, unlockAt,
 } from '../lib/shared'
 import { sniff, stripMetadata } from './image'
 import { createPassOrder, finishPassOrder, paySetup, type PayEnv } from './paypal'
@@ -81,16 +81,30 @@ const keyOk = (k: unknown): k is string => typeof k === 'string' && /^[a-z0-9]{1
 const dayAgo = () => Date.now() - 86400_000
 
 /**
+ * What a charm costs: its grade's price (experiment charm_ladder). The plain grade is sold at the lower price in
+ * experiment charm_sheet's arm preview_100; the page says which price it showed.
+ */
+function charmYen(grade: string, price: unknown) {
+  if (grade === OMAMORI.grades[0].id) return price === 'trial' ? OMAMORI.trialYen : OMAMORI.yen
+  return omamoriGradeById(grade).yen
+}
+
+/**
  * A payment, sent to Recount (the analytics, recount.tools) as a `purchase` with its amount: recount/docs/revenue.md.
- * The tracker's `rc_vid` cookie joins it to the buyer's visit, so the money is counted under that visit's source.
+ * The tracker's visitor id joins it to the buyer's visit, so the money is counted under that visit's source: the page
+ * sends it with the finish call (`v`), and the `rc_vid` cookie is read when it does not (the first real payment,
+ * 2026-12-27, arrived with neither and was counted as a visitor of its own).
  * Never throws or delays the answer. The page sends `pass_paid` with no amount; it must not send `purchase` too.
  */
-function sendRevenue(req: Request, yen: number, props: Record<string, string>) {
+function sendRevenue(req: Request, yen: number, props: Record<string, string>, vid?: unknown) {
   const raw = (req.headers.get('cookie') ?? '').match(/(?:^|;\s*)rc_vid=([^;]*)/)?.[1]
-  let v = ''
-  try {
-    v = decodeURIComponent(raw ?? '')
-  } catch {}
+  let v = typeof vid === 'string' ? vid : ''
+  if (!v) {
+    try {
+      v = decodeURIComponent(raw ?? '')
+    } catch {}
+  }
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(v)) console.error('recount revenue: no visitor id', typeof vid === 'string' ? 'body' : 'no body', raw === undefined ? 'no cookie' : 'cookie')
   const country = req.headers.get('cf-ipcountry') ?? ''
   const send = fetch('https://recount.tools/api/event', {
     method: 'POST',
@@ -274,8 +288,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     )
     // お守り: the charms hung on this post's letters, by letter. Everyone sees them.
     const charms = new Map(
-      (await env.DB.prepare("SELECT letter_id, kind FROM omamori WHERE post_id = ? AND status = 'paid'").bind(id).all<{ letter_id: number; kind: string }>())
-        .results.map((r) => [r.letter_id, r.kind]),
+      (await env.DB.prepare("SELECT letter_id, kind, grade FROM omamori WHERE post_id = ? AND status = 'paid'").bind(id).all<{ letter_id: number; kind: string; grade: string }>())
+        .results.map((r) => [r.letter_id, omamoriCode(r.kind, r.grade)]),
     )
     // Owner: which friends' posts this browser has already written back to.
     const replyIds = isOwner ? [...new Set(list.map((l) => l.reply_post).filter((x): x is string => !!x))] : []
@@ -455,7 +469,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       // Counted once: a second finish of the same order finds the set already given.
       if (given.meta.changes && env.PAYPAL_ENV === 'live') {
         const kind = await env.DB.prepare('SELECT kind FROM pass_orders WHERE order_id = ?').bind(body.order).first<{ kind: string }>()
-        sendRevenue(req, PASS.yen, { item: 'kinen', provider: 'paypal', method: kind?.kind ?? '' })
+        sendRevenue(req, PASS.yen, { item: 'kinen', provider: 'paypal', method: kind?.kind ?? '' }, body.v)
       }
       return json({ status: 'paid', code: await myCode() })
     }
@@ -514,7 +528,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       ])
       if (given.meta.changes && env.PAYPAL_ENV === 'live') {
         const o = await env.DB.prepare('SELECT kind FROM pass_orders WHERE order_id = ?').bind(body.order).first<{ kind: string }>()
-        sendRevenue(req, SONG.yen, { item: 'song', provider: 'paypal', method: o?.kind ?? '' })
+        sendRevenue(req, SONG.yen, { item: 'song', provider: 'paypal', method: o?.kind ?? '' }, body.v)
       }
       return json({ status: 'paid' })
     }
@@ -566,7 +580,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       ])
       if (given.meta.changes && env.PAYPAL_ENV === 'live') {
         const o = await env.DB.prepare('SELECT kind FROM pass_orders WHERE order_id = ?').bind(body.order).first<{ kind: string }>()
-        sendRevenue(req, SPECIAL.yen, { item: 'special', provider: 'paypal', method: o?.kind ?? '' })
+        sendRevenue(req, SPECIAL.yen, { item: 'special', provider: 'paypal', method: o?.kind ?? '' }, body.v)
       }
       return json({ status: 'paid' })
     }
@@ -644,7 +658,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
         env.DB.prepare('UPDATE pass_orders SET status = ?, capture = ?, reason = NULL, updated_at = ? WHERE order_id = ?')
           .bind(done.held ? 'held' : 'paid', done.capture, now, body.order),
       ])
-      if (given.meta.changes && env.PAYPAL_ENV === 'live') sendRevenue(req, pack.yen, { item: 'gacha', provider: 'paypal', method: row?.kind ?? '', pack: String(pack.n) })
+      if (given.meta.changes && env.PAYPAL_ENV === 'live') sendRevenue(req, pack.yen, { item: 'gacha', provider: 'paypal', method: row?.kind ?? '', pack: String(pack.n) }, body.v)
       return json({ status: 'paid' })
     }
     await env.DB.prepare("UPDATE pass_orders SET status = 'failed', reason = ?, updated_at = ? WHERE order_id = ? AND status = 'created'")
@@ -718,6 +732,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     if (!lid) return fail('bad_writer')
     const charm = omamoriKind(body.charm)
     if (!charm) return fail('bad_charm')
+    const grade = omamoriGradeById(body.grade)
     const have = await env.DB.prepare('SELECT status FROM omamori WHERE letter_id = ?').bind(lid).first<{ status: string }>()
     if (have && have.status !== 'unpaid') return json({ pass: true })
     const kind = body.kind === 'card' || body.kind === 'applepay' || body.kind === 'googlepay' ? body.kind : 'paypal'
@@ -727,12 +742,11 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     if ((tries?.w ?? 0) >= LIMITS.payTriesPerWriterPerDay || (tries?.ip ?? 0) >= LIMITS.payTriesPerIpPerDay) return fail('pay_limit', 429)
     const now = Date.now()
     await env.DB.prepare(
-      `INSERT INTO omamori (letter_id, post_id, writer_hash, kind, status, created_at, updated_at) VALUES (?,?,?,?,'unpaid',?,?)
-       ON CONFLICT (letter_id) DO UPDATE SET kind = excluded.kind, updated_at = excluded.updated_at WHERE status = 'unpaid'`,
-    ).bind(lid, id, writerHash, charm.id, now, now).run()
+      `INSERT INTO omamori (letter_id, post_id, writer_hash, kind, grade, status, created_at, updated_at) VALUES (?,?,?,?,?,'unpaid',?,?)
+       ON CONFLICT (letter_id) DO UPDATE SET kind = excluded.kind, grade = excluded.grade, updated_at = excluded.updated_at WHERE status = 'unpaid'`,
+    ).bind(lid, id, writerHash, charm.id, grade.id, now, now).run()
     const ref = randomId(14)
-    // Experiment charm_sheet: the arm preview_100 sells at the lower price; the page says which price it showed.
-    const yen = body.price === 'trial' ? OMAMORI.trialYen : OMAMORI.yen
+    const yen = charmYen(grade.id, body.price)
     // The kind is part of what the order is for, so a payment can only give the charm it was made for.
     const order = await createPassOrder(env, {
       ref, customId: `omamori:${lid}:${charm.id}:${writerHash}`, yen, kind,
@@ -753,21 +767,23 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     if (typeof body.order !== 'string' || !/^[A-Z0-9]{8,32}$/.test(body.order)) return fail('bad_order')
     const charm = omamoriKind(body.charm)
     if (!charm) return fail('bad_charm')
-    const yen = body.price === 'trial' ? OMAMORI.trialYen : OMAMORI.yen
+    // The grade is bound by the amount: PayPal's order must be for exactly this grade's price.
+    const grade = omamoriGradeById(body.grade)
+    const yen = charmYen(grade.id, body.price)
     const done = await finishPassOrder(env, body.order, `omamori:${lid}:${charm.id}:${writerHash}`, yen)
     const now = Date.now()
     if (done.status === 'paid') {
       const [given] = await env.DB.batch([
         env.DB.prepare(
-          `INSERT INTO omamori (letter_id, post_id, writer_hash, kind, status, created_at, updated_at) VALUES (?,?,?,?,'paid',?,?)
-           ON CONFLICT (letter_id) DO UPDATE SET kind = excluded.kind, status = 'paid', updated_at = excluded.updated_at WHERE status = 'unpaid'`,
-        ).bind(lid, id, writerHash, charm.id, now, now),
+          `INSERT INTO omamori (letter_id, post_id, writer_hash, kind, grade, status, created_at, updated_at) VALUES (?,?,?,?,?,'paid',?,?)
+           ON CONFLICT (letter_id) DO UPDATE SET kind = excluded.kind, grade = excluded.grade, status = 'paid', updated_at = excluded.updated_at WHERE status = 'unpaid'`,
+        ).bind(lid, id, writerHash, charm.id, grade.id, now, now),
         env.DB.prepare('UPDATE pass_orders SET status = ?, capture = ?, reason = NULL, updated_at = ? WHERE order_id = ?')
           .bind(done.held ? 'held' : 'paid', done.capture, now, body.order),
       ])
       if (given.meta.changes && env.PAYPAL_ENV === 'live') {
         const o = await env.DB.prepare('SELECT kind FROM pass_orders WHERE order_id = ?').bind(body.order).first<{ kind: string }>()
-        sendRevenue(req, yen, { item: 'omamori', charm: charm.id, provider: 'paypal', method: o?.kind ?? '' })
+        sendRevenue(req, yen, { item: 'omamori', charm: charm.id, grade: grade.id, provider: 'paypal', method: o?.kind ?? '' }, body.v)
       }
       return json({ status: 'paid' })
     }
@@ -972,7 +988,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       .bind(id, lid).first<{ id: number; from_name: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; image: string | null }>()
     if (!l) return fail('not_found', 404)
     const song = ownerSong(await env.DB.prepare('SELECT * FROM songs WHERE letter_id = ?').bind(l.id).first<SongRow>())
-    const omamori = (await env.DB.prepare("SELECT kind FROM omamori WHERE letter_id = ? AND status = 'paid'").bind(l.id).first<{ kind: string }>())?.kind ?? null
+    const hung = await env.DB.prepare("SELECT kind, grade FROM omamori WHERE letter_id = ? AND status = 'paid'").bind(l.id).first<{ kind: string; grade: string }>()
+    const omamori = hung ? omamoriCode(hung.kind, hung.grade) : null
     return json({ letter: { id: l.id, from: l.from_name, sticker: l.sticker, greet: l.greet, tone: l.tone, design: l.design, body: l.body, image: imageVersion(l.image), song, omamori } })
   }
 

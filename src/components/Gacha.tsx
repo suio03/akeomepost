@@ -29,9 +29,10 @@ export function GachaShelf({ shelf, owner }: { shelf: string[]; owner: boolean }
   )
 }
 
-export function GachaRow({ post, state, letters, onChange }: {
+/** `first`: the row stands on top of the owner's page (there are turns to use) and its machine moves. */
+export function GachaRow({ post, state, letters, first, onChange }: {
   post: { id: string; name: string; payClient?: string; payLive?: boolean }
-  state: GachaState; letters: number; onChange: (s: GachaState) => void
+  state: GachaState; letters: number; first?: boolean; onChange: (s: GachaState) => void
 }) {
   const mine = state.mine!
   const turns = mine.free + mine.paid
@@ -43,23 +44,38 @@ export function GachaRow({ post, state, letters, onChange }: {
   useEffect(() => {
     if (shown.current) return
     shown.current = true
-    track('gacha_shown', { turns: String(Math.min(turns, 5)), have: String(state.shelf.length) })
+    track('gacha_shown', { turns: String(Math.min(turns, 5)), have: String(state.shelf.length), at: first ? 'top' : 'low' })
+  }, [])
+  // gacha_shown is sent when the page has the row, wherever it is; gacha_seen when it is on the screen.
+  const row = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = row.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver((es) => {
+      if (!es.some((e) => e.isIntersecting)) return
+      io.disconnect()
+      track('gacha_seen', { turns: String(Math.min(turns, 5)), at: first ? 'top' : 'low' })
+    }, { threshold: 0.6 })
+    io.observe(el)
+    return () => io.disconnect()
   }, [])
   return (
-    <div className="gc-row">
+    <div className={`gc-row${first && turns > 0 ? ' gc-row-go' : ''}`} ref={row}>
       <img className="gc-row-art" src="/gacha/machine.webp" alt="" width={84} height={126} />
       <div className="gc-row-text">
         <b>新春ガチャ</b>
         <p>
           {turns > 0
-            ? <>いま <strong>{turns}回</strong> まわせます。置きものと、おみくじが出ます。</>
+            ? mine.paid > 0
+              ? <>いま <strong>{turns}回</strong> まわせます。置きものと、ことしの運勢が出ます。</>
+              : <>年賀状が届いたので、無料で <strong>{turns}回</strong> まわせます。置きものと、ことしの運勢が出ます。</>
             : nextAt
               ? <>年賀状が <strong>{nextAt}通</strong> になると、無料で1回まわせます（いま{letters}通）。</>
               : mine.missing > 0 ? <>無料の回数はつかいきりました。</> : <>置きものが、ぜんぶそろいました。</>}
         </p>
         <div className="gc-row-btns">
           {turns > 0
-            ? <button type="button" className="btn btn-red btn-small" onClick={() => setView('turn')}>ガチャをまわす</button>
+            ? <button type="button" className="btn btn-red btn-small" onClick={() => setView('turn')}>{mine.paid > 0 ? 'ガチャをまわす' : '無料でまわす'}</button>
             : canBuy && <button type="button" className="btn btn-red btn-small" onClick={() => { track('gacha_pay_opened', { from: 'row' }); setView('pay') }}>回数をふやす</button>}
           <button type="button" className="gc-link" onClick={() => { track('gacha_book_opened', { have: String(state.shelf.length) }); setView('book') }}>
             図鑑（{state.shelf.length}/{GACHA.items.length}）

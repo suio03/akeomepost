@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react'
 import { expArm, savePictures, track } from '../lib/client'
-import { OMAMORI, OMAMORI_NOTE, PAY_ONCE, omamoriKind, type OmamoriKind } from '../lib/shared'
+import { OMAMORI, OMAMORI_NOTE, PAY_ONCE, omamoriCode, omamoriGrade, omamoriKind, type OmamoriGrade, type OmamoriKind } from '../lib/shared'
 import { makeCharmPic } from '../lib/sharePic'
 import { Hagaki } from './Hagaki'
 import { PassPay, usePrepay } from './PassPay'
 import { Sheet } from './Share'
 
-/** One お守り: the picture with its kind written on the empty label. Sized by its width. */
+/** One お守り: the picture with its kind written on the empty label. Sized by its width. `kind` may carry a grade (`kenko.kin`). */
 export function Charm({ kind, className }: { kind: string; className?: string }) {
   const k = omamoriKind(kind)
   if (!k) return null
+  const grade = omamoriGrade(kind).id
   return (
-    <span className={`charm${className ? ` ${className}` : ''}`} data-n={k.label.length} aria-hidden="true">
+    <span className={`charm${className ? ` ${className}` : ''}`} data-n={k.label.length} data-grade={grade === 'nami' ? undefined : grade} aria-hidden="true">
       <img src={`/omamori/${k.id}.webp`} alt="" draggable={false} />
       <span className="charm-label">{k.label}</span>
     </span>
@@ -25,6 +26,13 @@ export function Charm({ kind, className }: { kind: string; className?: string })
  */
 const SHEET_ARMS = ['control', 'preview', 'preview_100'] as const
 const sheetArm = () => expArm('ak_exp_charm_sheet', SHEET_ARMS)
+/**
+ * Experiment charm_ladder, on the offer under a posted letter. In two days 4,203 writers saw the one charm at ¥300, 1,133
+ * picked a kind, 196 opened the pay sheet and 1 paid. `ladder` shows the charm in three grades with their prices
+ * (OMAMORI.grades), the plain one chosen first; `control` sells the plain one only. Drawn apart from charm_sheet.
+ */
+const LADDER_ARMS = ['control', 'ladder'] as const
+const ladderArm = () => expArm('ak_exp_charm_ladder', LADDER_ARMS)
 
 /**
  * Under a posted letter: the writer can hang an お守り on it for the post's owner. Shows the owner's post in small with
@@ -35,7 +43,9 @@ export function OmamoriGift({ postId, owner, from, sticker, given, sale, clientI
   sale: { yen: number } | null; clientId?: string; live: boolean; plaque: string; hint: string; reload: () => void
 }) {
   const [arm] = useState(sheetArm)
+  const [ladder] = useState(ladderArm)
   const [kind, setKind] = useState<OmamoriKind>(OMAMORI.kinds[0].id)
+  const [grade, setGrade] = useState<OmamoriGrade>(OMAMORI.grades[0].id)
   const [sheet, setSheet] = useState(false)
   const [paying, setPaying] = useState(false)
   const [done, setDone] = useState<string | null>(given)
@@ -46,12 +56,19 @@ export function OmamoriGift({ postId, owner, from, sticker, given, sale, clientI
     if (!offer) return
     track('omamori_offer_shown')
     track('experiment_exposure', { experiment: 'charm_sheet', arm })
-  }, [offer, arm])
+    track('experiment_exposure', { experiment: 'charm_ladder', arm: ladder })
+  }, [offer, arm, ladder])
   const trial = arm === 'preview_100'
-  const yen = trial ? OMAMORI.trialYen : (sale?.yen ?? OMAMORI.yen)
-  const order: Record<string, string> = trial ? { charm: kind, price: 'trial' } : { charm: kind }
+  /** The plain grade's price here; the other grades cost what OMAMORI.grades says. */
+  const plainYen = trial ? OMAMORI.trialYen : (sale?.yen ?? OMAMORI.yen)
+  const yenOf = (g: OmamoriGrade) => (g === 'nami' ? plainYen : OMAMORI.grades.find((x) => x.id === g)!.yen)
+  const yen = yenOf(grade)
+  const order: Record<string, string> = { charm: kind, grade, ...(trial ? { price: 'trial' } : {}) }
   const who = owner ? `${owner}さん` : 'ポストの持ち主'
-  const k = omamoriKind(done ?? kind)!
+  /** The charm as it is written on a letter: what was given, or what is chosen now. */
+  const code = done ?? omamoriCode(kind, grade)
+  const k = omamoriKind(code)!
+  const g = omamoriGrade(code)
 
   if (!done && !offer) return null
   const scene = (
@@ -61,7 +78,7 @@ export function OmamoriGift({ postId, owner, from, sticker, given, sale, clientI
         <span className="charm-door"><Hagaki from="" sticker="" /></span>
         <span className="charm-door has">
           <Hagaki from={from} sticker={sticker} />
-          <Charm key={k.id} kind={k.id} className="door-charm pop" />
+          <Charm key={code} kind={code} className="door-charm pop" />
           <span className="door-tag">あなた</span>
         </span>
         <span className="charm-door"><Hagaki from="" sticker="" /></span>
@@ -97,8 +114,26 @@ export function OmamoriGift({ postId, owner, from, sticker, given, sale, clientI
         ))}
       </div>
       <p className="charm-wish" aria-live="polite">「{k.wish}」</p>
-      <button type="button" className="btn btn-red" onClick={() => { setSheet(true); track('omamori_pay_opened', { charm: kind, arm }) }}>
-        このお守りを贈る　¥{yen}
+      {ladder === 'ladder' && (
+        <>
+          <div className="charm-grades" role="radiogroup" aria-label="お守りの格">
+            {OMAMORI.grades.map((o) => (
+              <button
+                key={o.id} type="button" className="charm-grade" role="radio" aria-checked={grade === o.id} data-on={grade === o.id ? '' : undefined}
+                aria-label={`${o.label}。${o.says}。${yenOf(o.id).toLocaleString()}円`}
+                onClick={() => { if (o.id !== grade) track('omamori_grade_picked', { grade: o.id }); setGrade(o.id) }}
+              >
+                <Charm kind={omamoriCode(kind, o.id)} />
+                <b>{o.label}</b>
+                <small>¥{yenOf(o.id).toLocaleString()}</small>
+              </button>
+            ))}
+          </div>
+          <p className="charm-says" aria-live="polite">{g.says}</p>
+        </>
+      )}
+      <button type="button" className="btn btn-red" onClick={() => { setSheet(true); track('omamori_pay_opened', { charm: kind, arm, ladder, grade }) }}>
+        このお守りを贈る　¥{yen.toLocaleString()}
       </button>
       <p className="charm-fine pay-once">{PAY_ONCE}</p>
       <p className="charm-fine">税込。{OMAMORI_NOTE}</p>
@@ -107,9 +142,9 @@ export function OmamoriGift({ postId, owner, from, sticker, given, sale, clientI
           <div className="kinen-offer charm-pay">
             {arm === 'control' ? (
               <>
-                <Charm kind={kind} className="charm-pay-pic" />
-                <p className="kinen-what">{k.label}のお守りを1つ</p>
-                <p className="kinen-price">¥{yen}<small>（税込）</small></p>
+                <Charm kind={code} className="charm-pay-pic" />
+                <p className="kinen-what">{k.label}のお守り{grade === 'nami' ? '' : `（${g.label}）`}を1つ</p>
+                <p className="kinen-price">¥{yen.toLocaleString()}<small>（税込）</small></p>
                 <p className="pay-once">{PAY_ONCE}</p>
               </>
             ) : (
@@ -117,21 +152,21 @@ export function OmamoriGift({ postId, owner, from, sticker, given, sale, clientI
                 <p className="charm-see">{unlocked ? `年賀状を開けた${who}には、こう届きます` : `1月1日、${who}にはこう届きます`}</p>
                 <div className="charm-prev" aria-hidden="true">
                   <div className="charm-rays" />
-                  <Charm kind={kind} />
+                  <Charm kind={code} />
                   <div className="charm-txt">
                     <p>{from}さんから</p>
-                    <h3>{k.label}のお守り</h3>
+                    <h3>{k.label}のお守り{grade === 'nami' ? '' : `（${g.label}）`}</h3>
                     <em>「{k.wish}」</em>
                   </div>
                 </div>
                 <p className="kinen-what">{unlocked ? '年賀状といっしょに、すぐ届きます' : '年賀状といっしょに、元日に届きます'}</p>
-                <p className="charm-cost"><b>¥{yen}<small>（税込）</small></b><span>1回かぎり・自動更新なし・登録不要</span></p>
+                <p className="charm-cost"><b>¥{yen.toLocaleString()}<small>（税込）</small></b><span>1回かぎり・自動更新なし・登録不要</span></p>
               </>
             )}
             <PassPay
               item="omamori" postId={postId} clientId={clientId!} live={live} yen={yen} order={order} onBusy={setPaying}
-              label={`¥${yen}を支払って贈る`}
-              onPaid={() => { setSheet(false); setDone(kind); reload() }}
+              label={`¥${yen.toLocaleString()}を支払って贈る`}
+              onPaid={() => { setSheet(false); setDone(code); reload() }}
             />
             <p className="kinen-fine">{arm === 'control' ? `${OMAMORI_NOTE}${who}のポストで年賀状にかかり、元旦に年賀状と一緒に開きます。` : OMAMORI_NOTE}</p>
           </div>
@@ -172,7 +207,7 @@ export function CharmReveal({ kind, from, to, season, onRead }: { kind: string; 
     <div className="charm-open">
       <div className="charm-rays" aria-hidden="true" />
       {DOTS.map((d, i) => <i key={i} className="charm-dot" style={{ '--x': `${d.x}px`, '--y': `${d.y}px` } as React.CSSProperties} aria-hidden="true" />)}
-      <Charm kind={k.id} className="charm-big" />
+      <Charm kind={kind} className="charm-big" />
       <div className="charm-txt">
         <p>{from}さんから</p>
         <h3>{k.label}のお守り</h3>

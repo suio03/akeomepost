@@ -4,6 +4,16 @@ import { mountCard, mountPayPal, payWithWallet, preparePay, type CardForm, type 
 
 type Method = 'applepay' | 'googlepay' | 'card' | 'paypal'
 
+/** The analytics tracker's id of this browser (Recount's rc_vid), sent with a payment so that it joins this visit. */
+function visitorId() {
+  try {
+    const v = (window.plausible as { visitorId?: unknown } | undefined)?.visitorId ?? window.localStorage.getItem('rc_vid')
+    return typeof v === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(v) ? v : undefined
+  } catch {
+    return undefined
+  }
+}
+
 const SAID: Partial<Record<PayResult, string>> = {
   declined: 'お支払いができませんでした。別のカードやお支払い方法をお試しください。',
   failed: 'お支払いを確認できませんでした。もう一度お試しください。二重に請求されることはありません。',
@@ -67,8 +77,9 @@ export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, it
   }
   // The 復元コード that comes with the set, for onPaid.
   const code = useRef<string | undefined>(undefined)
+  // The tracker's visitor id goes with the call, so the payment is counted under this visit (the cookie alone did not arrive once).
   const finish = async (order: string) => {
-    const r = await api<{ status: string; code?: string }>(`/p/${postId}/${item}/finish`, { body: { ...extra.current, w: writerKey(), order } })
+    const r = await api<{ status: string; code?: string }>(`/p/${postId}/${item}/finish`, { body: { ...extra.current, w: writerKey(), order, v: visitorId() } })
     if (r.code) code.current = r.code
     return r.status === 'paid'
   }

@@ -88,6 +88,16 @@ export const OMAMORI = {
   yen: 300,
   /** The lower price of experiment charm_sheet's arm preview_100. */
   trialYen: 100,
+  /**
+   * Experiment charm_ladder: the same charm in three grades, each at its own price. No silver or grey one: a charm
+   * without colour reads as mourning (grey and silver-only mizuhiki are for condolences), and three avoids the number four. The first is the plain one, at `yen`
+   * (or `trialYen`). A higher grade looks richer wherever the charm is shown (.charm[data-grade] in styles.css).
+   */
+  grades: [
+    { id: 'nami', label: 'ふつう', yen: 300, says: 'いつものお守り' },
+    { id: 'kin', label: '金', yen: 980, says: '金色に光るお守り' },
+    { id: 'dai', label: '特大', yen: 2980, says: '金色で大きく、後光がさすお守り' },
+  ],
   kinds: [
     { id: 'kenko', label: '健康祈願', short: '健康', wish: '元気に一年すごせますように' },
     { id: 'kaiun', label: '開運招福', short: '開運', wish: 'いいことがたくさんありますように' },
@@ -115,7 +125,16 @@ export const SPECIAL = {
   music: 'warm festive J-pop, acoustic guitar and piano with koto accents and light taiko, handclaps in the chorus, bright friendly female vocal with group harmonies, Japanese New Year, hopeful, sung in 日本語, clear diction',
 } as const
 export type OmamoriKind = (typeof OMAMORI.kinds)[number]['id']
-export const omamoriKind = (id: unknown) => OMAMORI.kinds.find((k) => k.id === id)
+export type OmamoriGrade = (typeof OMAMORI.grades)[number]['id']
+/**
+ * A charm on a letter is written as its kind, with the grade after a dot when it is not the plain one: `kenko`,
+ * `kenko.kin`. These read the two parts.
+ */
+export const omamoriKind = (id: unknown) => (typeof id === 'string' ? OMAMORI.kinds.find((k) => k.id === id.split('.')[0]) : undefined)
+export const omamoriGrade = (id: unknown) =>
+  (typeof id === 'string' && OMAMORI.grades.find((g) => g.id === id.split('.')[1])) || OMAMORI.grades[0]
+export const omamoriGradeById = (id: unknown) => OMAMORI.grades.find((g) => g.id === id) ?? OMAMORI.grades[0]
+export const omamoriCode = (kind: string, grade: string) => (grade === OMAMORI.grades[0].id ? kind : `${kind}.${grade}`)
 /** Said wherever a charm is sold. */
 /**
  * 新春ガチャ: a post's owner turns a capsule machine. Each turn gives one 置きもの, which stands on the post's shelf for

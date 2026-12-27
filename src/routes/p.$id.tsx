@@ -87,6 +87,9 @@ type Modal =
   | { kind: 'send'; n: 1 | 2 }
   | null
 
+/** Per post, whether the capsule machine stands on top in this visit (see gachaFirst). */
+const gachaTop = new Map<string, boolean>()
+
 export const Route = createFileRoute('/p/$id')({
   // new: just created. from: the visitor's own post they came from to write back (返事).
   // gift: the link a sender gave the friend this post was made for (the server picks the receiver's link card by it).
@@ -420,6 +423,14 @@ function PostPage() {
   // On a phone, an owner with letters comes back for the card and the letters: those come first, and sending moves
   // under them (the bar at the foot of the screen sends too).
   const lean = post.isOwner && !unlocked && narrow && count >= CARD_FROM
+  // An owner who has turns sees the capsule machine first; without turns it stays below the send card. Where it stands
+  // is decided once a visit: moving it when the last turn is used would close the machine before the capsule is opened.
+  const gachaMine = post.isOwner ? post.gacha?.mine : null
+  if (gachaMine && !gachaTop.has(post.id)) gachaTop.set(post.id, gachaMine.free + gachaMine.paid > 0)
+  const gachaFirst = !!gachaMine && gachaTop.get(post.id) === true
+  const gachaRow = gachaMine && post.gacha && (
+    <GachaRow post={post} state={post.gacha} letters={count} first={gachaFirst} onChange={(gacha) => setPost((p) => (p ? { ...p, gacha } : p))} />
+  )
   // Sending first: a letter of the owner's own, to a friend who has no post yet.
   const giftEntry = post.isOwner && !unlocked && (
     <Link to="/send" className="sent-row gift-entry" onClick={() => track('cta_gift', { from: 'owner' })}>
@@ -621,6 +632,8 @@ function PostPage() {
           />
         )}
 
+        {gachaFirst && gachaRow}
+
         {lean && <CardRow post={post} unlocked={unlocked} big reload={load} />}
 
         {post.isOwner && !unlocked && !lean && (
@@ -649,9 +662,7 @@ function PostPage() {
 
         {post.isOwner && count >= CARD_FROM && !lean && <CardRow post={post} unlocked={unlocked} reload={load} />}
 
-        {post.isOwner && post.gacha?.mine && (
-          <GachaRow post={post} state={post.gacha} letters={count} onChange={(gacha) => setPost((p) => (p ? { ...p, gacha } : p))} />
-        )}
+        {!gachaFirst && gachaRow}
 
         {post.isOwner && !unlocked && <CharmCarried id={post.id} />}
 
@@ -1410,7 +1421,7 @@ function Envelope({
       {open && <span className="door-tag from">{l.from}</span>}
       {!open && tag && <span className="door-tag">{tag}</span>}
       {!open && l.hasImage && <span className="door-pic">{PICTURE}</span>}
-      {charm && <Charm kind={charm.id} className="door-charm" />}
+      {charm && <Charm kind={l.omamori!} className="door-charm" />}
     </button>
   )
 }
@@ -3070,7 +3081,7 @@ function OpenModal({
       <h2>{letter.from}さんから</h2>
       {charm && (
         <button type="button" className="charm-row" onClick={() => setReveal(true)}>
-          <Charm kind={charm.id} />
+          <Charm kind={letter.omamori!} />
           <span><b>{charm.label}のお守り</b><small>もう一度見る・壁紙にして保存</small></span>
           <u aria-hidden="true">›</u>
         </button>
