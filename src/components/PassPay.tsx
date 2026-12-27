@@ -34,7 +34,7 @@ export function usePrepay(clientId: string | undefined, live: boolean) {
  */
 export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, item = 'pass', order, label }: {
   postId: string; clientId: string; live: boolean; yen: number; stamp?: string; onPaid: (code?: string) => void; onBusy: (busy: boolean) => void
-  item?: 'pass' | 'song' | 'omamori' | 'special'; order?: Record<string, string>; label?: string
+  item?: 'pass' | 'song' | 'omamori' | 'special' | 'gacha'; order?: Record<string, string>; label?: string
 }) {
   const [ready, setReady] = useState<PayReady | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'none'>('loading')

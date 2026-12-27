@@ -117,6 +117,50 @@ export const SPECIAL = {
 export type OmamoriKind = (typeof OMAMORI.kinds)[number]['id']
 export const omamoriKind = (id: unknown) => OMAMORI.kinds.find((k) => k.id === id)
 /** Said wherever a charm is sold. */
+/**
+ * 新春ガチャ: a post's owner turns a capsule machine. Each turn gives one 置きもの, which stands on the post's shelf for
+ * every visitor to see, and a fortune. Turns are earned as letters arrive (`freeAt`: one at each of these counts) or
+ * bought in `packs`. A turn never gives an ornament the post already has while one is still missing; among the missing
+ * ones the chance follows `weight` of the rarity (n ふつう, r レア, s 激レア). Nothing is given for a full shelf.
+ */
+export const GACHA = {
+  freeAt: [1, 3, 5, 10],
+  packs: [
+    { n: 3, yen: 300 },
+    { n: 11, yen: 980 },
+  ],
+  weight: { n: 10, r: 4, s: 1 },
+  rare: { n: 'ふつう', r: 'レア', s: '激レア' },
+  items: [
+    { id: 'mikan', name: 'みかん', rare: 'n' },
+    { id: 'kotatsu-neko', name: 'こたつねこ', rare: 'n' },
+    { id: 'yukidaruma', name: '雪だるま', rare: 'n' },
+    { id: 'oshiruko', name: 'おしるこ', rare: 'n' },
+    { id: 'chochin', name: 'ちょうちん', rare: 'n' },
+    { id: 'inu-hariko', name: '犬張子', rare: 'n' },
+    { id: 'fukubukuro', name: '福袋', rare: 'r' },
+    { id: 'kumade', name: '熊手', rare: 'r' },
+    { id: 'yuki-post', name: '雪のポスト', rare: 'r' },
+    { id: 'onsen-hitsuji', name: '温泉ひつじ', rare: 'r' },
+    { id: 'kin-hitsuji', name: '金のひつじ', rare: 's' },
+    { id: 'kin-post', name: '金のポスト', rare: 's' },
+  ],
+  /** The fortunes, best first, with how often each comes (of 100) and what it says. */
+  lucks: [
+    { name: '大吉', of: 20, says: 'ことしは最高の一年。やりたいことは、ぜんぶやってみよう。' },
+    { name: '中吉', of: 25, says: 'いい流れがきています。友だちを大事にすると、もっとよくなります。' },
+    { name: '小吉', of: 25, says: '小さなしあわせが、たくさん見つかる一年です。' },
+    { name: '吉', of: 20, says: 'あせらず、いつもどおりで大丈夫。いいことは、あとからきます。' },
+    { name: '末吉', of: 10, says: 'はじめはゆっくり。後半にむけて、どんどんよくなります。' },
+  ],
+} as const
+export type GachaItem = (typeof GACHA.items)[number]
+export const gachaItem = (id: unknown) => GACHA.items.find((x) => x.id === id)
+/** Free turns a post with `letters` letters has earned in all. */
+export const gachaEarned = (letters: number) => GACHA.freeAt.filter((at) => letters >= at).length
+/** The letters at which the next free turn comes, or null after the last. */
+export const gachaNextAt = (letters: number) => GACHA.freeAt.find((at) => letters < at) ?? null
+
 export const OMAMORI_NOTE = 'オリジナルのデジタル飾りです。神社のお守りではありません。'
 
 export type SongStyle = (typeof SONG.styles)[number]['id']

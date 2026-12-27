@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { PageHero, seo } from '../components/Chrome'
+import { GACHA } from '../lib/shared'
 
 export const Route = createFileRoute('/terms')({
   head: () => seo({ title: '利用規約｜あけおめポスト', description: 'あけおめポストを使うときのルール。', path: '/terms' }),
@@ -7,7 +8,7 @@ export const Route = createFileRoute('/terms')({
     <>
       <PageHero title="利用規約" sub="最終更新：2026年12月27日" sticker="ema" />
       <div className="narrow prose">
-        <p>あけおめポストは、友だちの年賀状をひとつのポストに集めて元旦に開ける、無料のサービスです（お守りと特別版カードだけが有料で、買わなくても年賀状を集めて読むことはすべてできます）。ご利用いただくことで、この規約に同意したものとみなします。</p>
+        <p>あけおめポストは、友だちの年賀状をひとつのポストに集めて元旦に開ける、無料のサービスです（お守り、特別版カード、新春ガチャの追加の回数だけが有料で、買わなくても年賀状を集めて読むことはすべてできます）。ご利用いただくことで、この規約に同意したものとみなします。</p>
         <h2>やさしく使ってください</h2>
         <ul>
           <li>嫌がらせ、脅し、差別、性的な内容、違法な内容は書かないでください。</li>
@@ -27,6 +28,14 @@ export const Route = createFileRoute('/terms')({
           <li>購入後に種類を変えることはできません。デジタルの商品のため、お支払い後の返品・キャンセルはできません。お守りが年賀状につかなかった場合や、二重にお支払いになった場合は、確認のうえ全額を返金します。</li>
           <li>お支払いはPayPalが処理します（カード、Apple Pay、Google Pay、PayPal）。カードの情報は、このサイトには届きません。</li>
           <li>18歳未満の方は、保護者の同意を得てから購入してください。</li>
+        </ul>
+        <h2>新春ガチャ</h2>
+        <ul>
+          <li>ポストの持ち主は、新春ガチャをまわせます。1回まわすと、デジタルの置きもの1つとおみくじが出ます。置きものはポストの名前の下に並び、ポストを開いた人に見えます。</li>
+          <li>年賀状が{GACHA.freeAt.join('通、')}通になるたびに、無料で1回まわせます。追加の回数は有料です（{GACHA.packs.map((x) => `${x.n}回 ${x.yen.toLocaleString()}円`).join('、')}、税込）。</li>
+          <li>置きものは{GACHA.items.length}種類（ふつう{GACHA.items.filter((x) => x.rare === 'n').length}、レア{GACHA.items.filter((x) => x.rare === 'r').length}、激レア{GACHA.items.filter((x) => x.rare === 's').length}）です。まだ持っていない種類の中から、ふつう{GACHA.weight.n}：レア{GACHA.weight.r}：激レア{GACHA.weight.s}の重みで1つが出ます。全種類がそろうまで同じものは出ません。全種類をそろえたことによる特典はありません。</li>
+          <li>置きものとおみくじは、このサイトの中だけで使う飾りです。換金、譲渡、ほかのサービスでの利用はできません。おみくじは遊びで、神社のものではありません。</li>
+          <li>まわした回数の返金はできません。まだまわしていない有料の回数は、メールでのご連絡で返金します。ポストを削除すると、置きものと残りの回数もなくなります。</li>
         </ul>
         <h2>特別版カード（有料）</h2>
         <ul>

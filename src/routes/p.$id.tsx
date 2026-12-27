@@ -9,6 +9,7 @@ import { CreateForm, SWATCH } from '../components/CreateForm'
 import { Questions } from '../components/Questions'
 import { YearCards } from '../components/YearCards'
 import { type Kuji, drawKuji, kujiOf, kujiText } from '../lib/kuji'
+import { GachaRow, GachaShelf, type GachaState } from '../components/Gacha'
 import { DmSheet, PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, StorySheet, copyText, igUrl, inviteText, lineHref, openOut, usePics, useSharePic, xHref, lettersStep } from '../components/Share'
 import {
   ApiError, ERRORS, markRewardSeen, markSeen, rewardSeen, seenOf, IN_APP_NAME, api, draftCameBack, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
@@ -64,6 +65,7 @@ type Post = {
   /** お守り: its price where it is on sale. */
   omamori?: { yen: number } | null
   /** 特別版カード, for the owner: on sale or bought. `stand`: the letters chosen to stand on the card. */
+  gacha?: GachaState
   special?: { yen: number; paid: boolean; stand: number[] | null; made?: Made | null } | null
 }
 type Opened = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; image: string | null; song?: GivenSong | null; omamori?: string | null }
@@ -537,6 +539,7 @@ function PostPage() {
             {post.isOwner ? 'あなたのあけおめポスト' : ask && owner ? `${owner}から、年賀状のおねがい` : `${post.season}年 ${etoOf(post.season)}年の年賀状`}
           </div>
           <h1>{post.name}</h1>
+          {post.gacha && <GachaShelf shelf={post.gacha.shelf} owner={post.isOwner} />}
           {!lean && <p>
             {post.isOwner
               ? unlocked
@@ -645,6 +648,10 @@ function PostPage() {
         )}
 
         {post.isOwner && count >= CARD_FROM && !lean && <CardRow post={post} unlocked={unlocked} reload={load} />}
+
+        {post.isOwner && post.gacha?.mine && (
+          <GachaRow post={post} state={post.gacha} letters={count} onChange={(gacha) => setPost((p) => (p ? { ...p, gacha } : p))} />
+        )}
 
         {post.isOwner && !unlocked && <CharmCarried id={post.id} />}
 

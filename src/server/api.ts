@@ -1,10 +1,11 @@
 import { waitUntil } from 'cloudflare:workers'
 import {
-  IDLE_DAYS, LIMITS, OMAMORI, PASS, SONG, SPECIAL, clean, cardLines, cleanBody, hasContactOrLink, isKanji, isDesign, isGreet, isReportReason, isSticker, isTheme, isTone, isUnlocked, omamoriKind, songStyle, themeNeeds, seasonEnd, seasonFor, unlockAt,
+  IDLE_DAYS, LIMITS, OMAMORI, PASS, SONG, SPECIAL, clean, GACHA, cardLines, cleanBody, hasContactOrLink, isKanji, isDesign, isGreet, isReportReason, isSticker, isTheme, isTone, isUnlocked, omamoriKind, songStyle, themeNeeds, seasonEnd, seasonFor, unlockAt,
 } from '../lib/shared'
 import { sniff, stripMetadata } from './image'
 import { createPassOrder, finishPassOrder, paySetup, type PayEnv } from './paypal'
 import { advanceSong, dropSongs, ownerSong, songAudio, songOn, writerSong, type SongRow } from './song'
+import { gachaOf, ownerGacha, pull, shelfOf } from './gacha'
 import { advanceSpecial, keepLines, ownerSpecial, pickedLetters, picksOf, specialOf } from './special'
 
 /**
@@ -265,6 +266,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     const list = await letters()
     const mine = writerHash ? list.find((l) => l.writer_hash === writerHash) : undefined
     const special = isOwner ? await specialRow() : null
+    const shelf = await shelfOf(env, id)
+    const turns = isOwner ? await gachaOf(env, id) : null
     // 歌の贈りもの: the songs of this post's letters, by letter.
     const songs = new Map(
       (isOwner || mine ? (await env.DB.prepare('SELECT * FROM songs WHERE post_id = ?').bind(id).all<SongRow>()).results : []).map((r) => [r.letter_id, r]),
@@ -308,6 +311,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       song: songSale ? { yen: SONG.yen } : null,
       // 特別版カード, for the owner: on sale here or bought (its price, whether it is paid, who was chosen to stand), or null.
       special: isOwner && (charmSale || special?.status === 'paid') ? { yen: SPECIAL.yen, paid: special?.status === 'paid', stand: standOf(special?.stand), made: special?.status === 'paid' ? ownerSpecial(special) : null } : null,
+      // 新春ガチャ: the ornaments on the post's shelf (everyone sees them); for the owner, the turns left and whether turns are sold here.
+      gacha: { shelf, mine: isOwner ? { ...ownerGacha(turns, list.length, shelf), sale: charmSale } : null },
       // お守り: on sale here (its price), or null.
       omamori: charmSale ? { yen: OMAMORI.yen } : null,
       gift: post.gift_writer ? { waiting: !!post.gift_hash, mine: writerHash === post.gift_writer } : null,
@@ -581,6 +586,70 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     if (want.some((x) => !have.has(x))) return fail('bad_stand')
     await env.DB.prepare('UPDATE specials SET stand = ?, updated_at = ? WHERE post_id = ?').bind(want.length ? JSON.stringify(want) : null, Date.now(), id).run()
     return json({ ok: true, stand: want.length ? want : null })
+  }
+
+  // POST /api/p/:id/gacha/pull — the owner turns the capsule machine once: a free turn when one is left, else a bought one.
+  if (rest === '/gacha/pull' && req.method === 'POST') {
+    if (!isOwner) return fail('forbidden', 403)
+    const n = (await letters()).length
+    const got = await pull(env, id, n)
+    if (!got) return fail('no_turns')
+    const shelf = await shelfOf(env, id)
+    return json({ got, shelf, mine: { ...ownerGacha(await gachaOf(env, id), n, shelf), sale: charmSale } })
+  }
+
+  // POST /api/p/:id/gacha/order — the owner starts paying for a pack of turns (`pack`: its number of turns).
+  if (rest === '/gacha/order' && req.method === 'POST') {
+    if (!isOwner) return fail('forbidden', 403)
+    if (!charmSale) return fail('not_found', 404)
+    const pack = GACHA.packs.find((x) => String(x.n) === String(body.pack))
+    if (!pack) return fail('bad_pack')
+    // Not sold once the turns already held give every ornament still missing.
+    const held = ownerGacha(await gachaOf(env, id), (await letters()).length, await shelfOf(env, id))
+    if (held.missing <= held.free + held.paid) return fail('gacha_full')
+    const buyer = writerHash ?? post.owner_hash
+    const kind = body.kind === 'card' || body.kind === 'applepay' || body.kind === 'googlepay' ? body.kind : 'paypal'
+    const tries = await env.DB.prepare(
+      'SELECT SUM(writer_hash = ?1) w, COUNT(*) ip FROM pass_orders WHERE created_at > ?3 AND (writer_hash = ?1 OR ip_hash = ?2)',
+    ).bind(buyer, ipHash, dayAgo()).first<{ w: number | null; ip: number }>()
+    if ((tries?.w ?? 0) >= LIMITS.payTriesPerWriterPerDay || (tries?.ip ?? 0) >= LIMITS.payTriesPerIpPerDay) return fail('pay_limit', 429)
+    const now = Date.now()
+    const ref = randomId(14)
+    const order = await createPassOrder(env, {
+      ref, customId: `gacha:${id}:${pack.n}`, yen: pack.yen, kind,
+      description: `新春ガチャ ${pack.n}回`, returnUrl: `${url.origin}/p/${id}`,
+    })
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO pass_orders (order_id, ref, writer_hash, season, kind, yen, status, ip_hash, created_at, updated_at, item) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+    ).bind(order, ref, buyer, post.season, kind, pack.yen, 'created', ipHash, now, now, 'gacha').run()
+    return json({ order })
+  }
+
+  // POST /api/p/:id/gacha/finish — after the owner approved: capture PayPal's order; the pack's turns are added, once.
+  if (rest === '/gacha/finish' && req.method === 'POST') {
+    if (!isOwner) return fail('forbidden', 403)
+    if (!charmSale) return fail('not_found', 404)
+    if (typeof body.order !== 'string' || !/^[A-Z0-9]{8,32}$/.test(body.order)) return fail('bad_order')
+    const row = await env.DB.prepare("SELECT yen, kind FROM pass_orders WHERE order_id = ? AND item = 'gacha'").bind(body.order).first<{ yen: number; kind: string }>()
+    const pack = GACHA.packs.find((x) => x.yen === row?.yen)
+    if (!pack) return fail('bad_order')
+    const done = await finishPassOrder(env, body.order, `gacha:${id}:${pack.n}`, pack.yen)
+    const now = Date.now()
+    if (done.status === 'paid') {
+      // The turns are added only while the order still waits, in one batch with marking it paid: a second call adds nothing.
+      const [, given] = await env.DB.batch([
+        env.DB.prepare('INSERT OR IGNORE INTO gacha (post_id, created_at, updated_at) VALUES (?,?,?)').bind(id, now, now),
+        env.DB.prepare("UPDATE gacha SET bought = bought + ?, updated_at = ? WHERE post_id = ? AND EXISTS (SELECT 1 FROM pass_orders WHERE order_id = ? AND status = 'created')")
+          .bind(pack.n, now, id, body.order),
+        env.DB.prepare('UPDATE pass_orders SET status = ?, capture = ?, reason = NULL, updated_at = ? WHERE order_id = ?')
+          .bind(done.held ? 'held' : 'paid', done.capture, now, body.order),
+      ])
+      if (given.meta.changes && env.PAYPAL_ENV === 'live') sendRevenue(req, pack.yen, { item: 'gacha', provider: 'paypal', method: row?.kind ?? '', pack: String(pack.n) })
+      return json({ status: 'paid' })
+    }
+    await env.DB.prepare("UPDATE pass_orders SET status = 'failed', reason = ?, updated_at = ? WHERE order_id = ? AND status = 'created'")
+      .bind(done.reason.slice(0, 60), now, body.order).run()
+    return json({ status: 'failed', reason: done.reason })
   }
 
   // POST /api/p/:id/special/make — after New Year the owner of a special card picks the letters (opened ones,
@@ -948,6 +1017,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       env.DB.prepare('DELETE FROM reports WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM taps WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM specials WHERE post_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM gacha WHERE post_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM gacha_pulls WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM posts WHERE id = ?').bind(id),
     ])
     return json({ ok: true })
@@ -986,6 +1057,8 @@ export async function cleanup(env: Env) {
       env.DB.prepare('DELETE FROM reports WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM taps WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM specials WHERE post_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM gacha WHERE post_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM gacha_pulls WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM posts WHERE id = ?').bind(id),
     ])
   }
