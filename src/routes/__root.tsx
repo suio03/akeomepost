@@ -1,6 +1,7 @@
 import { HeadContent, Link, Scripts, createRootRoute } from '@tanstack/react-router'
 import { Footer, Header } from '../components/Chrome'
 import { Diagnostics } from '../components/Diagnostics'
+import '../lib/domGuard'
 import appCss from '../styles.css?url'
 
 export const Route = createRootRoute({

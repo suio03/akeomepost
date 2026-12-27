@@ -97,6 +97,23 @@ export const OMAMORI = {
     { id: 'enmusubi', label: '縁結び', short: '縁結び', wish: 'すてきなご縁がありますように' },
   ],
 } as const
+/**
+ * 特別版カード: the owner pays once for the post. Now: a gold mark on the card and the choice of who stands on it.
+ * From New Year's Day: one song made from the letters the owner picks (`pickMin` to `pickMax`), and words from them on the card.
+ */
+export const SPECIAL = {
+  yen: 1500,
+  /** Friends standing on the card. */
+  stand: 10,
+  pickMin: 3,
+  pickMax: 8,
+  /** Lines from the letters on the card, and how long one may be (it must fit a slip). */
+  lines: 3,
+  lineMax: 18,
+  /** Runs per song, counting the first. */
+  tries: 3,
+  music: 'warm festive J-pop, acoustic guitar and piano with koto accents and light taiko, handclaps in the chorus, bright friendly female vocal with group harmonies, Japanese New Year, hopeful, sung in 日本語, clear diction',
+} as const
 export type OmamoriKind = (typeof OMAMORI.kinds)[number]['id']
 export const omamoriKind = (id: unknown) => OMAMORI.kinds.find((k) => k.id === id)
 /** Said wherever a charm is sold. */
@@ -343,4 +360,17 @@ export function parseCode(input: string): string | null {
   const fromLink = s.match(/\/p\/([a-z0-9]{8})/)
   const id = fromLink ? fromLink[1] : s.replace(/[\s\-_.・ー]/g, '')
   return /^[abcdefghjkmnpqrstuvwxyz23456789]{8}$/.test(id) ? id : null
+}
+
+/**
+ * The parts of a letter that may stand on a 特別版 card: its sentences, word for word, that fit a slip. The owner chooses
+ * among these and the song's writer may only suggest these.
+ */
+export function cardLines(body: string): string[] {
+  const out: string[] = []
+  for (const raw of body.split(/(?<=[。！？!?])|\n/)) {
+    const t = raw.trim().replace(/[。]$/, '')
+    if (t.length >= 3 && t.length <= SPECIAL.lineMax && !hasContactOrLink(t) && !out.includes(t)) out.push(t)
+  }
+  return out
 }

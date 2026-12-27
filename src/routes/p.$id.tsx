@@ -16,10 +16,20 @@ import {
 } from '../lib/client'
 import { SongGift, SongPlayer, type GivenSong, type MySong } from '../components/SongGift'
 import { Charm, CharmReveal, OmamoriGift } from '../components/Omamori'
+import { PassPay } from '../components/PassPay'
 import { PopupCard } from '../components/PopupCard'
-import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, REWARD_THEMES, SPECIAL_STAMPS, THEMES, TONES, STICKERS, STICKER_ART, TOP_STICKERS, etoOf, faceOf, foilOf, isSpecialStamp, isSticker, isUnlocked, lateLine, matsuEnd, OMAMORI, omamoriKind } from '../lib/shared'
+import { CardStill } from '../components/CardStill'
+import { SpecialDemo } from '../components/SpecialDemo'
+import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, REWARD_THEMES, SPECIAL_STAMPS, THEMES, TONES, STICKERS, STICKER_ART, TOP_STICKERS, etoOf, faceOf, foilOf, isSpecialStamp, isSticker, isUnlocked, lateLine, matsuEnd, OMAMORI, SPECIAL, omamoriKind } from '../lib/shared'
 import { prepareImage, type Prepared } from '../lib/compressImage'
 import { makeArtPic, makeKujiPic } from '../lib/sharePic'
+
+/** 特別版カード after New Year: the song and lines made from the letters the owner picked. */
+type Made = {
+  status: 'making' | 'done' | 'failed'; reason: string | null; retry: boolean; picks: number[]
+  title: string | null; lyrics: string | null; lines: { letter: number; text: string }[]; track: string | null
+}
+type LineChoices = { letter: number; from: string; lines: string[] }[]
 
 type Letter = {
   id: number; from: string; sticker: string; mine: boolean; opened: boolean; body: string | null
@@ -53,6 +63,8 @@ type Post = {
   song?: { yen: number } | null
   /** お守り: its price where it is on sale. */
   omamori?: { yen: number } | null
+  /** 特別版カード, for the owner: on sale or bought. `stand`: the letters chosen to stand on the card. */
+  special?: { yen: number; paid: boolean; stand: number[] | null; made?: Made | null } | null
 }
 type Opened = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; image: string | null; song?: GivenSong | null; omamori?: string | null }
 type Modal =
@@ -606,7 +618,7 @@ function PostPage() {
           />
         )}
 
-        {lean && <CardRow post={post} unlocked={unlocked} big />}
+        {lean && <CardRow post={post} unlocked={unlocked} big reload={load} />}
 
         {post.isOwner && !unlocked && !lean && (
           <div className="own-view">
@@ -632,7 +644,7 @@ function PostPage() {
           </div>
         )}
 
-        {post.isOwner && count >= CARD_FROM && !lean && <CardRow post={post} unlocked={unlocked} />}
+        {post.isOwner && count >= CARD_FROM && !lean && <CardRow post={post} unlocked={unlocked} reload={load} />}
 
         {post.isOwner && !unlocked && <CharmCarried id={post.id} />}
 
@@ -1501,49 +1513,357 @@ function inviteArm(): 'gift_first' | 'invite_first' {
  */
 // The pop-up card: the friends who wrote stand on it with their stamps. The owner's, from the third letter on.
 const CARD_FROM = 3
-function CardRow({ post, unlocked, big }: { post: Post; unlocked: boolean; big?: boolean }) {
-  const [open, setOpen] = useState(false)
+function CardRow({ post, unlocked, big, reload }: { post: Post; unlocked: boolean; big?: boolean; reload: () => void }) {
+  // What lies over the page: the owner's card, or on the way to 特別版 its sample (`demo`), then the choice of a
+  // plain card or 特別版 over the sample (`choose`), then the payment (`pay`).
+  const [view, setView] = useState<'own' | 'demo' | 'choose' | 'pay' | null>(null)
+  const [paying, setPaying] = useState(false)
+  const [picking, setPicking] = useState(false)
+  const [sheet, setSheet] = useState<'song' | 'lines' | null>(null)
   const n = lettersStep(post.letters.length)
-  useEffect(() => { track('card_row_shown', { letters: n }) }, [post.id])
+  const sp = post.special
+  // The song of a special card as it stands: from the page's data, then from asking while it is being made.
+  const [made, setMade] = useState<Made | null>(sp?.made ?? null)
+  useEffect(() => { setMade(sp?.made ?? null) }, [sp?.made])
+  const [said, setSaid] = useState('')
   useEffect(() => {
-    if (!open) return
+    if (made?.status !== 'making') return
+    let gone = false
+    const ask = () => api<{ made: Made | null }>(`/p/${post.id}/special?k=${ownerKey(post.id) ?? ''}`).then((r) => {
+      if (gone || !r.made) return
+      if (r.made.status !== 'making') track(r.made.status === 'done' ? 'special_song_done' : 'special_song_failed', r.made.reason ? { reason: r.made.reason } : {})
+      setMade(r.made)
+    }, () => {})
+    ask()
+    const id = setInterval(ask, 4000)
+    return () => { gone = true; clearInterval(id) }
+  }, [post.id, made?.status])
+  const again = () => {
+    setSaid('')
+    api<{ made: Made | null }>(`/p/${post.id}/special/make`, { body: { k: ownerKey(post.id), again: true } }).then((r) => setMade(r.made), (err) => setSaid(errorText(err)))
+  }
+  const sale = !!sp && !sp.paid && !!post.payClient
+  const paid = !!sp?.paid
+  useEffect(() => { track('card_row_shown', { letters: n }) }, [post.id])
+  useEffect(() => { if (sale) track('special_offer_shown', { letters: n }) }, [post.id, sale])
+  useEffect(() => {
+    if (!view) return
     const was = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     return () => { document.body.style.overflow = was }
-  }, [open])
-  // The first ten who wrote stand on the card.
-  const friends = [...post.letters].sort((a, b) => a.id - b.id).map((l) => ({ name: l.from, sticker: l.sticker }))
+  }, [!view])
+  // The first ten who wrote stand on the card; on a special card, those the owner chose come first.
+  const byId = [...post.letters].sort((a, b) => a.id - b.id)
+  const chosen = paid && sp?.stand ? sp.stand.map((id) => byId.find((l) => l.id === id)).filter((l): l is Letter => !!l) : []
+  const friends = [...chosen, ...byId.filter((l) => !chosen.includes(l))].map((l) => ({ name: l.from, sticker: l.sticker }))
+  const many = post.letters.length > SPECIAL.stand
+  // With 特別版 the card stands up and is turned by hand; without it the owner gets it as one picture.
+  const done = made?.status === 'done'
+  const card = { title: post.name, owner: ownerName(post.name) ?? '', friends, count: post.letters.length, lines: unlocked && made ? made.lines.map((l) => l.text) : [], sealed: !unlocked, special: paid, slots: paid && !done }
+  const openedN = post.letters.filter((l) => l.opened).length
+  // While 特別版 is on sale the card opens on its sample; the owner's own card is one choice further on.
+  const enter = () => {
+    setView(sale ? 'demo' : 'own')
+    track('card_row_opened', big ? { letters: n, big: '1' } : { letters: n })
+    if (sale) track('special_demo_opened', { letters: n })
+  }
+  const pick = (which: 'plain' | 'special') => {
+    track('special_choice', { pick: which, letters: n })
+    setView(which === 'plain' ? 'own' : 'pay')
+  }
   return (
     <>
       {big ? (
-        <button type="button" className="card-hero" onClick={() => { setOpen(true); track('card_row_opened', { letters: n, big: '1' }) }}>
+        <button type="button" className="card-hero" onClick={enter}>
           <img src="/popup/cover.webp" alt="" width={96} height={136} />
           <span>
-            <b>みんなの年賀状が<br />ポップアップカードに</b>
+            <b>{sale ? <>みんなの年賀状が、<br />歌とカードになります</> : <>みんなの年賀状が<br />ポップアップカードに</>}</b>
             <small>{post.letters.length}人の切手と名前が並びます</small>
-            <i>カードをひらく</i>
+            <i>{sale ? '見本を見る' : 'カードをひらく'}</i>
           </span>
         </button>
       ) : (
-        <button type="button" className="song-row card-row" onClick={() => { setOpen(true); track('card_row_opened', { letters: n }) }}>
+        <button type="button" className="song-row card-row" onClick={enter}>
           <img src="/popup/cover.webp" alt="" width={40} height={56} loading="lazy" />
-          <span><b>みんなの年賀状が、ポップアップカードになりました</b><small>書いてくれた友だちが切手と名前で並びます。画像で保存できます</small></span>
-          <i>ひらく</i>
+          {sale
+            ? <span><b>みんなの年賀状が、歌とカードになります</b><small>書いてくれた友だちが切手と名前で並ぶカードと、年賀状の言葉でつくる歌</small></span>
+            : <span><b>みんなの年賀状が、ポップアップカードになりました</b><small>書いてくれた友だちが切手と名前で並びます。画像で保存できます</small></span>}
+          <i>{sale ? '見本を見る' : 'ひらく'}</i>
         </button>
       )}
-      {open && createPortal(
+      {paid && (
+        <div className="card-up card-up-done">
+          <b>特別版</b>
+          <span>
+            {!unlocked ? '予約ずみ。元旦に、歌にする年賀状をえらべます'
+              : !made ? (openedN >= SPECIAL.pickMin ? '歌にする年賀状をえらびましょう' : `年賀状を${SPECIAL.pickMin}通あけると、歌にする年賀状をえらべます`)
+              : made.status === 'making' ? '歌をつくっています… 2〜3分かかります。このページを開いたままお待ちください'
+              : made.status === 'failed' ? (made.retry ? '歌をつくれませんでした。もういちど試せます' : '歌をつくれませんでした。全額を返金しますので、お問い合わせからご連絡ください')
+              : `歌ができました「${made.title ?? ''}」`}
+          </span>
+          {unlocked && !made && openedN >= SPECIAL.pickMin && <button type="button" onClick={() => setSheet('song')}>年賀状をえらぶ</button>}
+          {made?.status === 'failed' && made.retry && <button type="button" onClick={again}>もういちど つくる</button>}
+          {done && <button type="button" onClick={() => setView('own')}>カードをひらいて歌をきく</button>}
+          {done && <button type="button" onClick={() => setSheet('lines')}>カードのひとことをかえる</button>}
+          {many && <button type="button" onClick={() => setPicking(true)}>並ぶ友だちをえらぶ</button>}
+          {said && <span className="error" role="alert">{said}</span>}
+        </div>
+      )}
+      {view === 'own' && paid && createPortal(
         <div className="card-full" role="dialog" aria-label="ポップアップカード">
           <PopupCard
             className="card-full-box"
-            data={{ title: post.name, owner: ownerName(post.name) ?? '', friends, count: post.letters.length, lines: [], sealed: !unlocked }}
+            data={card}
             onOpened={() => track('card_opened', { letters: n })}
             onPicture={(step) => track('card_picture', { step, letters: n })}
           />
-          <button type="button" className="card-full-x" aria-label="とじる" onClick={() => setOpen(false)}>×</button>
+          {paid && many && <button type="button" className="card-full-up" onClick={() => setPicking(true)}>並ぶ友だちをえらぶ</button>}
+          {done && made?.track
+            ? <OwnSong src={`/api/p/${post.id}/special/song?k=${ownerKey(post.id) ?? ''}&v=${made.track}`} title={made.title ?? ''} />
+            : (
+              <p className="sp-own-song">
+                <i aria-hidden="true">♪</i>
+                <span>
+                  <b>{made?.status === 'making' ? '歌をつくっています…' : unlocked ? 'ここで、あなたの歌が流れます' : '元旦に、ここであなたの歌が流れます'}</b>
+                  <small>年賀状を{SPECIAL.pickMin}〜{SPECIAL.pickMax}通えらんで、歌とひとことにします</small>
+                </span>
+              </p>
+            )}
+          <button type="button" className="card-full-x" aria-label="とじる" onClick={() => setView(null)}>×</button>
+        </div>,
+        document.body,
+      )}
+      {view === 'own' && !paid && createPortal(
+        <CardStill data={card} onClose={() => setView(null)} onStep={(step) => track('card_picture', { step, letters: n })} />,
+        document.body,
+      )}
+      {sale && view && view !== 'own' && createPortal(
+        <SpecialDemo
+          quiet={view !== 'demo'}
+          onEvent={(what) => track(what === 'opened' ? 'special_demo_card_opened' : what === 'song' ? 'special_sample_played' : 'special_sample_heard', { letters: n })}
+          onMake={(sec) => { setView('choose'); track('special_make_tapped', { sec, letters: n }) }}
+          onClose={() => { setView(null); track('special_demo_closed', { letters: n }) }}
+        />,
+        document.body,
+      )}
+      {sale && (view === 'choose' || view === 'pay') && createPortal(
+        <div className="over-card">
+          <Sheet
+            title={view === 'choose' ? 'どちらのカードにしますか' : '特別版カード'}
+            onClose={() => { if (!paying) { track('special_sheet_closed', { step: view }); setView('demo') } }}
+          >
+            {view === 'choose' ? (
+              <div className="sp-choose">
+                <button type="button" className="sp-opt sp-opt-gold" onClick={() => pick('special')}>
+                  <span className="sp-opt-pic"><img src="/popup/sample-special.webp" alt="" width={400} height={404} /><u>♪ 歌つき</u></span>
+                  <em aria-hidden="true"><s /><q /></em>
+                  <b>特別版</b>
+                  <small>歌・ひとこと・金のしるし</small>
+                  <i>¥{sp!.yen.toLocaleString()}</i>
+                </button>
+                <button type="button" className="sp-opt" onClick={() => pick('plain')}>
+                  <span className="sp-opt-pic"><img src="/popup/sample-plain.webp" alt="" width={400} height={404} /></span>
+                  <em data-none="">歌なし・うごきません</em>
+                  <b>ふつうのカード</b>
+                  <small>切手と名前の画像 1枚</small>
+                  <i>無料</i>
+                </button>
+              </div>
+            ) : (
+              <div className="kinen-offer sp-offer">
+                {!unlocked && <p className="sp-when">歌とひとことは、<b>元旦に年賀状を開けてから</b>、年賀状を{SPECIAL.pickMin}〜{SPECIAL.pickMax}通えらんでつくります。金のしるしは、いますぐカードにつきます。</p>}
+                <p className="charm-cost"><b>¥{sp!.yen.toLocaleString()}<small>（税込）</small></b><span>1回かぎり・自動更新なし・登録不要</span></p>
+                <PassPay
+                  item="special" postId={post.id} clientId={post.payClient!} live={!!post.payLive} yen={sp!.yen} order={{ k: ownerKey(post.id) ?? '' }} onBusy={setPaying}
+                  label={`¥${sp!.yen.toLocaleString()}を支払う`}
+                  onPaid={() => { setView('own'); reload() }}
+                />
+                <p className="kinen-fine">
+                  {unlocked ? '' : '元旦（1月1日）より前なら、メールでのご連絡で全額を返金します。'}歌がつくれなかったときも全額を返金します。えらんだ年賀状の文は、歌をつくるためにAIのサービスへ送られます。
+                </p>
+                <button type="button" className="sp-back" disabled={paying} onClick={() => setView('choose')}>もどる</button>
+              </div>
+            )}
+          </Sheet>
+        </div>,
+        document.body,
+      )}
+      {sheet === 'song' && paid && createPortal(
+        <div className="over-card">
+          <SongPicker post={post} onClose={() => setSheet(null)} onMade={(m) => { setSheet(null); setMade(m) }} />
+        </div>,
+        document.body,
+      )}
+      {sheet === 'lines' && made && createPortal(
+        <div className="over-card">
+          <LinesEditor post={post} made={made} onClose={() => setSheet(null)} onSaved={(lines) => { setSheet(null); setMade({ ...made, lines }) }} />
+        </div>,
+        document.body,
+      )}
+      {picking && paid && createPortal(
+        <div className="over-card">
+          <StandPicker post={post} letters={byId} first={chosen.map((l) => l.id)} onClose={() => setPicking(false)} onSaved={() => { setPicking(false); reload() }} />
         </div>,
         document.body,
       )}
     </>
+  )
+}
+
+/** The song of the owner's special card, under the card: one button and its title. */
+function OwnSong({ src, title }: { src: string; title: string }) {
+  const audio = useRef<HTMLAudioElement | null>(null)
+  const [on, setOn] = useState(false)
+  useEffect(() => () => audio.current?.pause(), [])
+  const turn = () => {
+    if (!audio.current) {
+      const a = (audio.current = new Audio(src))
+      a.onplay = () => setOn(true)
+      a.onpause = () => setOn(false)
+      a.onended = () => track('special_song_heard')
+    }
+    if (on) audio.current.pause()
+    else audio.current.play().then(() => track('special_song_played'), () => {})
+  }
+  return (
+    <div className="sp-demo-song sp-own-play">
+      <button type="button" className="sp-play" data-on={on ? '' : undefined} onClick={turn} aria-label={on ? '歌をとめる' : '歌をきく'}><span /></button>
+      <p><b>{title || 'あなたの歌'}</b><small>♪ みんなの年賀状からつくった歌</small></p>
+    </div>
+  )
+}
+
+/** After New Year the owner of a special card picks the opened letters its song is made from. */
+function SongPicker({ post, onClose, onMade }: { post: Post; onClose: () => void; onMade: (m: Made | null) => void }) {
+  const letters = post.letters.filter((l) => l.opened)
+  const [ids, setIds] = useState<number[]>([])
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState('')
+  const full = ids.length >= SPECIAL.pickMax
+  async function go() {
+    setBusy(true)
+    setSaid('')
+    try {
+      const r = await api<{ made: Made | null }>(`/p/${post.id}/special/make`, { body: { k: ownerKey(post.id), picks: ids } })
+      track('special_song_started', { picked: ids.length })
+      onMade(r.made)
+    } catch (err) {
+      setSaid(errorText(err))
+      setBusy(false)
+    }
+  }
+  return (
+    <Sheet title="歌にする年賀状" onClose={() => { if (!busy) onClose() }}>
+      <p className="sp-pick-note">あけた年賀状から{SPECIAL.pickMin}〜{SPECIAL.pickMax}通えらんでください（{ids.length}/{SPECIAL.pickMax}）。えらんだ年賀状の言葉が、1曲の歌と、カードのひとことになります。<b>えらびなおしはできません。</b></p>
+      <div className="sp-letters">
+        {letters.map((l) => {
+          const at = ids.indexOf(l.id)
+          return (
+            <button
+              key={l.id} type="button" className="sp-letter" aria-pressed={at >= 0} data-on={at >= 0 ? '' : undefined} disabled={at < 0 && full}
+              onClick={() => setIds((now) => (now.includes(l.id) ? now.filter((x) => x !== l.id) : now.length < SPECIAL.pickMax ? [...now, l.id] : now))}
+            >
+              <Sticker s={l.sticker} decorative />
+              <span><b>{l.from}</b><small>{l.body ?? ''}</small></span>
+              {at >= 0 && <i>{at + 1}</i>}
+            </button>
+          )
+        })}
+      </div>
+      {said && <p className="error" role="alert">{said}</p>}
+      <button type="button" className="btn btn-red" disabled={busy || ids.length < SPECIAL.pickMin} onClick={go}>{busy ? 'はじめています…' : ids.length < SPECIAL.pickMin ? `あと${SPECIAL.pickMin - ids.length}通えらぶ` : 'この年賀状で歌をつくる'}</button>
+    </Sheet>
+  )
+}
+
+/** The owner changes the lines on a special card: from each picked letter one of its own sentences, three in all. */
+function LinesEditor({ post, made, onClose, onSaved }: { post: Post; made: Made; onClose: () => void; onSaved: (lines: Made['lines']) => void }) {
+  const [choices, setChoices] = useState<LineChoices | null>(null)
+  const [lines, setLines] = useState(made.lines)
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState('')
+  useEffect(() => {
+    api<{ choices: LineChoices }>(`/p/${post.id}/special?k=${ownerKey(post.id) ?? ''}`).then((r) => setChoices(r.choices), (err) => setSaid(errorText(err)))
+  }, [post.id])
+  const full = lines.length >= SPECIAL.lines
+  const tap = (letter: number, text: string) => setLines((now) => {
+    const have = now.find((l) => l.letter === letter)
+    if (have?.text === text) return now.filter((l) => l !== have)
+    if (have) return now.map((l) => (l === have ? { letter, text } : l))
+    return now.length < SPECIAL.lines ? [...now, { letter, text }] : now
+  })
+  async function save() {
+    setBusy(true)
+    setSaid('')
+    try {
+      const r = await api<{ lines: Made['lines'] }>(`/p/${post.id}/special/lines`, { body: { k: ownerKey(post.id), lines } })
+      track('special_lines_saved', { lines: r.lines.length })
+      onSaved(r.lines)
+    } catch (err) {
+      setSaid(errorText(err))
+      setBusy(false)
+    }
+  }
+  return (
+    <Sheet title="カードのひとこと" onClose={() => { if (!busy) onClose() }}>
+      <p className="sp-pick-note">カードにのせる言葉を{SPECIAL.lines}つまでえらべます（{lines.length}/{SPECIAL.lines}）。年賀状1通につき1つ。カードは画像で保存して人に見せられるので、見せてもよい言葉をえらんでください。</p>
+      {!choices && !said && <p className="sp-pick-note">読みこんでいます…</p>}
+      {choices?.map((c) => {
+        const have = lines.find((l) => l.letter === c.letter)
+        return (
+          <div key={c.letter} className="sp-line-set">
+            <b>{c.from}の年賀状</b>
+            {c.lines.length ? c.lines.map((t) => (
+              <button key={t} type="button" aria-pressed={have?.text === t} data-on={have?.text === t ? '' : undefined} disabled={!have && full} onClick={() => tap(c.letter, t)}>{t}</button>
+            )) : <small>カードにのる長さの文がありません</small>}
+          </div>
+        )
+      })}
+      {said && <p className="error" role="alert">{said}</p>}
+      <button type="button" className="btn btn-red" disabled={busy || !choices} onClick={save}>{busy ? '保存しています…' : lines.length ? 'このひとことにする' : 'ひとことをのせない'}</button>
+    </Sheet>
+  )
+}
+
+/** The owner of a special card picks whose stamps stand on it, in the order tapped. */
+function StandPicker({ post, letters, first, onClose, onSaved }: { post: Post; letters: Letter[]; first: number[]; onClose: () => void; onSaved: () => void }) {
+  const [ids, setIds] = useState<number[]>(first)
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState('')
+  const full = ids.length >= SPECIAL.stand
+  async function save() {
+    setBusy(true)
+    setSaid('')
+    try {
+      await api(`/p/${post.id}/special/stand`, { body: { k: ownerKey(post.id), stand: ids } })
+      track('special_stand_saved', { chosen: ids.length })
+      onSaved()
+    } catch (err) {
+      setSaid(errorText(err))
+      setBusy(false)
+    }
+  }
+  return (
+    <Sheet title="カードに並ぶ友だち" onClose={() => { if (!busy) onClose() }}>
+      <p className="sp-pick-note">{SPECIAL.stand}人までえらべます（{ids.length}/{SPECIAL.stand}）。えらばないと、先に書いてくれた{SPECIAL.stand}人が並びます。</p>
+      <div className="sp-picks">
+        {letters.map((l) => {
+          const at = ids.indexOf(l.id)
+          return (
+            <button
+              key={l.id} type="button" className="sp-pick" aria-pressed={at >= 0} data-on={at >= 0 ? '' : undefined} disabled={at < 0 && full}
+              onClick={() => setIds((now) => (now.includes(l.id) ? now.filter((x) => x !== l.id) : now.length < SPECIAL.stand ? [...now, l.id] : now))}
+            >
+              <Sticker s={l.sticker} decorative />
+              <span>{l.from}</span>
+              {at >= 0 && <i>{at + 1}</i>}
+            </button>
+          )
+        })}
+      </div>
+      {said && <p className="error" role="alert">{said}</p>}
+      <button type="button" className="btn btn-red" disabled={busy} onClick={save}>{busy ? '保存しています…' : 'この並びにする'}</button>
+    </Sheet>
   )
 }
 

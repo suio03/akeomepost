@@ -2,10 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import type { CardData, CardHandle } from '../lib/popupCard'
 
 /** The pop-up card. three.js and the card's code are fetched when this is first shown, never with the page. */
-export function PopupCard({ data, className, onOpened, onFriend, onPicture }: {
+export function PopupCard({ data, className, onOpened, onFriend, onPicture, onTurned, onHandle, bare }: {
   data: CardData; className?: string; onOpened?: () => void; onFriend?: (index: number) => void
   /** Given, the open card has 画像を保存: the picture is shown with ways to send or keep it, and the page hears each step. */
   onPicture?: (step: 'made' | 'sent' | 'saved') => void
+  /** The card began to open (true) or to fold. Called inside the tap that did it, so that sound may start there. */
+  onTurned?: (open: boolean) => void
+  /** The card's handle once it is ready, null when it is gone. */
+  onHandle?: (h: CardHandle | null) => void
+  /** Without the button that folds the open card. */
+  bare?: boolean
 }) {
   const [pic, setPic] = useState<{ file: File; url: string } | null>(null)
   const shut = () => setPic((p) => { if (p) URL.revokeObjectURL(p.url); return null })
@@ -32,6 +38,10 @@ export function PopupCard({ data, className, onOpened, onFriend, onPicture }: {
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
   const opened = useRef(onOpened)
   opened.current = onOpened
+  const turned = useRef(onTurned)
+  turned.current = onTurned
+  const given = useRef(onHandle)
+  given.current = onHandle
   const key = JSON.stringify(data)
   useEffect(() => {
     let handle: CardHandle | null = null
@@ -43,7 +53,7 @@ export function PopupCard({ data, className, onOpened, onFriend, onPicture }: {
         const d = JSON.parse(key) as CardData
         return m.mountCard(box.current!, d, {
           opened: () => opened.current?.(),
-          turned: setOpen,
+          turned: (o) => { setOpen(o); turned.current?.(o) },
           // Before the new year a friend's piece only says that the letter is still shut.
           friend: (i) => (d.sealed ? setNote(`${d.friends[i]?.name ?? ''}の年賀状は、元旦までひみつ`) : friend.current?.(i)),
         })
@@ -52,11 +62,13 @@ export function PopupCard({ data, className, onOpened, onFriend, onPicture }: {
         if (gone) return h.dispose()
         handle = h
         handleRef.current = h
+        given.current?.(h)
         setState('ready')
       })
       .catch(() => { if (!gone) setState('failed') })
     return () => {
       gone = true
+      given.current?.(null)
       handle?.dispose()
     }
   }, [key])
@@ -67,7 +79,7 @@ export function PopupCard({ data, className, onOpened, onFriend, onPicture }: {
       {state === 'ready' && open && onPicture && (
         <button type="button" onClick={make} style={{ position: 'absolute', left: 12, bottom: 12, border: 0, borderRadius: 999, padding: '8px 16px', background: '#c2421f', color: '#fffdf8', fontWeight: 700, boxShadow: '0 2px 8px rgba(80,50,10,0.18)' }}>画像を保存</button>
       )}
-      {state === 'ready' && open && (
+      {state === 'ready' && open && !bare && (
         <button type="button" onClick={() => handleRef.current?.toggle()} style={{ position: 'absolute', right: 12, bottom: 12, border: 0, borderRadius: 999, padding: '8px 16px', background: 'rgba(255,253,248,0.92)', color: '#c2421f', fontWeight: 700, boxShadow: '0 2px 8px rgba(80,50,10,0.18)' }}>とじる</button>
       )}
       {pic && (

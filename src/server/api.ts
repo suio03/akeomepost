@@ -1,10 +1,11 @@
 import { waitUntil } from 'cloudflare:workers'
 import {
-  IDLE_DAYS, LIMITS, OMAMORI, PASS, SONG, clean, cleanBody, hasContactOrLink, isKanji, isDesign, isGreet, isReportReason, isSticker, isTheme, isTone, isUnlocked, omamoriKind, songStyle, themeNeeds, seasonEnd, seasonFor, unlockAt,
+  IDLE_DAYS, LIMITS, OMAMORI, PASS, SONG, SPECIAL, clean, cardLines, cleanBody, hasContactOrLink, isKanji, isDesign, isGreet, isReportReason, isSticker, isTheme, isTone, isUnlocked, omamoriKind, songStyle, themeNeeds, seasonEnd, seasonFor, unlockAt,
 } from '../lib/shared'
 import { sniff, stripMetadata } from './image'
 import { createPassOrder, finishPassOrder, paySetup, type PayEnv } from './paypal'
-import { advanceSong, dropSongs, ownerSong, songAudio, writerSong, type SongRow } from './song'
+import { advanceSong, dropSongs, ownerSong, songAudio, songOn, writerSong, type SongRow } from './song'
+import { advanceSpecial, keepLines, ownerSpecial, pickedLetters, picksOf, specialOf } from './special'
 
 /**
  * PAY: how 記念切手 are paid for. Unset: not on sale. 'paypal': through PayPal (src/server/paypal.ts; PAYPAL_ENV says
@@ -232,6 +233,10 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   const songSale = false as boolean
   /** お守り is sold here: payments are on. */
   const charmSale = payMode === 'paypal'
+  /** 特別版カード: what this post's owner has bought, or started to. */
+  const specialRow = () => specialOf(env, id)
+  /** The owner's name, as a song sings it. */
+  const ownerCall = post.name.trim().replace(/のあけおめポスト$/, '') || post.name
   /** This writer's letter in this post. */
   const myLetterId = async () =>
     writerHash
@@ -259,6 +264,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     }
     const list = await letters()
     const mine = writerHash ? list.find((l) => l.writer_hash === writerHash) : undefined
+    const special = isOwner ? await specialRow() : null
     // 歌の贈りもの: the songs of this post's letters, by letter.
     const songs = new Map(
       (isOwner || mine ? (await env.DB.prepare('SELECT * FROM songs WHERE post_id = ?').bind(id).all<SongRow>()).results : []).map((r) => [r.letter_id, r]),
@@ -300,6 +306,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       // 先に出す年賀状: whether the post still waits for the friend it was made for, and whether this visitor is its sender.
       // 歌の贈りもの: on sale here (its price), or null.
       song: songSale ? { yen: SONG.yen } : null,
+      // 特別版カード, for the owner: on sale here or bought (its price, whether it is paid, who was chosen to stand), or null.
+      special: isOwner && (charmSale || special?.status === 'paid') ? { yen: SPECIAL.yen, paid: special?.status === 'paid', stand: standOf(special?.stand), made: special?.status === 'paid' ? ownerSpecial(special) : null } : null,
       // お守り: on sale here (its price), or null.
       omamori: charmSale ? { yen: OMAMORI.yen } : null,
       gift: post.gift_writer ? { waiting: !!post.gift_hash, mine: writerHash === post.gift_writer } : null,
@@ -508,6 +516,129 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     await env.DB.prepare("UPDATE pass_orders SET status = 'failed', reason = ?, updated_at = ? WHERE order_id = ? AND status = 'created'")
       .bind(done.reason.slice(0, 60), now, body.order).run()
     return json({ status: 'failed', reason: done.reason })
+  }
+
+  // POST /api/p/:id/special/order — the owner starts paying for 特別版カード: PayPal's order is made. One per post.
+  if (rest === '/special/order' && req.method === 'POST') {
+    if (!isOwner) return fail('forbidden', 403)
+    if (!charmSale) return fail('not_found', 404)
+    if ((await specialRow())?.status === 'paid') return json({ pass: true })
+    // Counted like a writer's tries: by this browser's key, or by the post when it has none.
+    const buyer = writerHash ?? post.owner_hash
+    const kind = body.kind === 'card' || body.kind === 'applepay' || body.kind === 'googlepay' ? body.kind : 'paypal'
+    const tries = await env.DB.prepare(
+      'SELECT SUM(writer_hash = ?1) w, COUNT(*) ip FROM pass_orders WHERE created_at > ?3 AND (writer_hash = ?1 OR ip_hash = ?2)',
+    ).bind(buyer, ipHash, dayAgo()).first<{ w: number | null; ip: number }>()
+    if ((tries?.w ?? 0) >= LIMITS.payTriesPerWriterPerDay || (tries?.ip ?? 0) >= LIMITS.payTriesPerIpPerDay) return fail('pay_limit', 429)
+    const now = Date.now()
+    await env.DB.prepare("INSERT OR IGNORE INTO specials (post_id, status, created_at, updated_at) VALUES (?,'unpaid',?,?)").bind(id, now, now).run()
+    const ref = randomId(14)
+    const order = await createPassOrder(env, {
+      ref, customId: `special:${id}`, yen: SPECIAL.yen, kind,
+      description: `特別版カード ${post.season}`, returnUrl: `${url.origin}/p/${id}`,
+    })
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO pass_orders (order_id, ref, writer_hash, season, kind, yen, status, ip_hash, created_at, updated_at, item) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+    ).bind(order, ref, buyer, post.season, kind, SPECIAL.yen, 'created', ipHash, now, now, 'special').run()
+    return json({ order })
+  }
+
+  // POST /api/p/:id/special/finish — after the owner approved: capture PayPal's order; the post's card is then special.
+  if (rest === '/special/finish' && req.method === 'POST') {
+    if (!isOwner) return fail('forbidden', 403)
+    if (!charmSale) return fail('not_found', 404)
+    if (typeof body.order !== 'string' || !/^[A-Z0-9]{8,32}$/.test(body.order)) return fail('bad_order')
+    const done = await finishPassOrder(env, body.order, `special:${id}`, SPECIAL.yen)
+    const now = Date.now()
+    if (done.status === 'paid') {
+      const [given] = await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO specials (post_id, status, paid_at, created_at, updated_at) VALUES (?,'paid',?,?,?)
+           ON CONFLICT (post_id) DO UPDATE SET status = 'paid', paid_at = excluded.paid_at, updated_at = excluded.updated_at WHERE status = 'unpaid'`,
+        ).bind(id, now, now, now),
+        env.DB.prepare('UPDATE pass_orders SET status = ?, capture = ?, reason = NULL, updated_at = ? WHERE order_id = ?')
+          .bind(done.held ? 'held' : 'paid', done.capture, now, body.order),
+      ])
+      if (given.meta.changes && env.PAYPAL_ENV === 'live') {
+        const o = await env.DB.prepare('SELECT kind FROM pass_orders WHERE order_id = ?').bind(body.order).first<{ kind: string }>()
+        sendRevenue(req, SPECIAL.yen, { item: 'special', provider: 'paypal', method: o?.kind ?? '' })
+      }
+      return json({ status: 'paid' })
+    }
+    await env.DB.prepare("UPDATE pass_orders SET status = 'failed', reason = ?, updated_at = ? WHERE order_id = ? AND status = 'created'")
+      .bind(done.reason.slice(0, 60), now, body.order).run()
+    return json({ status: 'failed', reason: done.reason })
+  }
+
+  // POST /api/p/:id/special/stand — the owner of a special card chooses whose stamps stand on it: letters of this post,
+  // in order, at most SPECIAL.stand. An empty list goes back to the first ten who wrote.
+  if (rest === '/special/stand' && req.method === 'POST') {
+    if (!isOwner) return fail('forbidden', 403)
+    if ((await specialRow())?.status !== 'paid') return fail('not_found', 404)
+    const want = Array.isArray(body.stand) ? [...new Set(body.stand.filter((x: unknown): x is number => Number.isInteger(x)))] : null
+    if (!want || want.length > SPECIAL.stand) return fail('bad_stand')
+    const have = new Set((await letters()).map((l) => l.id))
+    if (want.some((x) => !have.has(x))) return fail('bad_stand')
+    await env.DB.prepare('UPDATE specials SET stand = ?, updated_at = ? WHERE post_id = ?').bind(want.length ? JSON.stringify(want) : null, Date.now(), id).run()
+    return json({ ok: true, stand: want.length ? want : null })
+  }
+
+  // POST /api/p/:id/special/make — after New Year the owner of a special card picks the letters (opened ones,
+  // SPECIAL.pickMin to pickMax) that its song and lines are made from. Once: a song that failed is made again from the
+  // same letters (`again`).
+  if (rest === '/special/make' && req.method === 'POST') {
+    if (!isOwner) return fail('forbidden', 403)
+    const row = await specialRow()
+    if (row?.status !== 'paid') return fail('not_found', 404)
+    if (!isUnlocked(post.season)) return fail('locked')
+    if (!songOn(env)) return fail('song_off', 503)
+    const now = Date.now()
+    if (body.again) {
+      const r = await env.DB.prepare(
+        `UPDATE specials SET make = 'queued', lyrics = CASE WHEN reason = 'lyrics' THEN NULL ELSE lyrics END, updated_at = ?
+         WHERE post_id = ? AND make = 'failed' AND tries < ?`).bind(now, id, SPECIAL.tries).run()
+      if (!r.meta.changes) return fail('bad_state')
+      return json({ made: ownerSpecial(await specialRow()) })
+    }
+    if (row.make) return fail('bad_state')
+    const want = Array.isArray(body.picks) ? [...new Set(body.picks.filter((x: unknown): x is number => Number.isInteger(x)))] : []
+    if (want.length < SPECIAL.pickMin || want.length > SPECIAL.pickMax) return fail('bad_picks')
+    const opened = new Set((await letters()).filter((l) => l.opened_at).map((l) => l.id))
+    if (want.some((x) => !opened.has(x))) return fail('bad_picks')
+    const r = await env.DB.prepare("UPDATE specials SET picks = ?, make = 'queued', updated_at = ? WHERE post_id = ? AND make IS NULL").bind(JSON.stringify(want), now, id).run()
+    if (!r.meta.changes) return fail('bad_state')
+    return json({ made: ownerSpecial(await specialRow()) })
+  }
+
+  // GET /api/p/:id/special — the special card's song as it stands, for the owner. Asking moves it on (the page asks
+  // every few seconds while it is made). With it, the lines of the picked letters that may stand on the card.
+  if (rest === '/special' && req.method === 'GET') {
+    if (!isOwner) return fail('forbidden', 403)
+    const row = await advanceSpecial(env, id, ownerCall)
+    if (row?.status !== 'paid') return fail('not_found', 404)
+    const picked = await pickedLetters(env, id, picksOf(row))
+    return json({ made: ownerSpecial(row), choices: picked.map((l) => ({ letter: l.id, from: l.from, lines: cardLines(l.body) })) })
+  }
+
+  // POST /api/p/:id/special/lines — the owner changes the lines on the card: each from one of the picked letters, word
+  // for word (a part of it that fits a slip), at most SPECIAL.lines, one a letter. An empty list takes them all off.
+  if (rest === '/special/lines' && req.method === 'POST') {
+    if (!isOwner) return fail('forbidden', 403)
+    const row = await specialRow()
+    if (row?.status !== 'paid' || !row.make) return fail('not_found', 404)
+    if (!Array.isArray(body.lines) || body.lines.length > SPECIAL.lines) return fail('bad_lines')
+    const kept = keepLines(body.lines, await pickedLetters(env, id, picksOf(row)))
+    if (kept.length !== body.lines.length) return fail('bad_lines')
+    await env.DB.prepare('UPDATE specials SET lines = ?, updated_at = ? WHERE post_id = ?').bind(JSON.stringify(kept), Date.now(), id).run()
+    return json({ ok: true, lines: kept })
+  }
+
+  // GET /api/p/:id/special/song — the special card's song, for the owner.
+  if (rest === '/special/song' && req.method === 'GET') {
+    if (!isOwner) return fail('forbidden', 403)
+    const row = await specialRow()
+    if (row?.make !== 'done' || !row.track) return fail('not_found', 404)
+    return (await songAudio(env, req, row.track)) ?? fail('not_found', 404)
   }
 
   // POST /api/p/:id/omamori/order — a writer starts paying for a charm on their letter: the kind is kept with the letter
@@ -816,6 +947,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       env.DB.prepare('DELETE FROM letters WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM reports WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM taps WHERE post_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM specials WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM posts WHERE id = ?').bind(id),
     ])
     return json({ ok: true })
@@ -853,6 +985,7 @@ export async function cleanup(env: Env) {
       env.DB.prepare('DELETE FROM letters WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM reports WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM taps WHERE post_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM specials WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM posts WHERE id = ?').bind(id),
     ])
   }
@@ -868,6 +1001,17 @@ export async function cleanup(env: Env) {
   return old.results.length
 }
 
+/** The letter ids kept in specials.stand, or null. */
+function standOf(raw: string | null | undefined): number[] | null {
+  if (!raw) return null
+  try {
+    const a = JSON.parse(raw)
+    return Array.isArray(a) && a.every((x) => Number.isInteger(x)) ? a : null
+  } catch {
+    return null
+  }
+}
+
 /** Removes what was bought for one letter (`letter`) or for every letter of a post (`post`): songs with their files, charms. */
 async function dropExtras(env: Env, by: { letter: number } | { post: string }) {
   await dropSongs(env, by)
@@ -877,6 +1021,8 @@ async function dropExtras(env: Env, by: { letter: number } | { post: string }) {
 /** Removes a post's pictures and songs from R2 (and the rows of its songs and charms). */
 async function dropPostImages(env: Env, postId: string) {
   await dropExtras(env, { post: postId })
+  const sp = await env.DB.prepare('SELECT track FROM specials WHERE post_id = ? AND track IS NOT NULL').bind(postId).first<{ track: string }>()
+  if (sp) await env.IMAGES.delete(sp.track)
   const r = await env.DB.prepare('SELECT image FROM letters WHERE post_id = ? AND image IS NOT NULL').bind(postId).all<{ image: string }>()
   await dropImages(env, r.results.map((x) => x.image))
 }

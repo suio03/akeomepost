@@ -91,7 +91,7 @@ export async function writeLyrics(env: SongEnv, input: { to: string; from: strin
 }
 
 /** Starts a run at kie and returns its task id. Throws Error('lyrics') when the words were refused, Error('make') otherwise. */
-async function startRun(env: SongEnv, input: { title: string; lyrics: string; music: string }) {
+export async function startRun(env: SongEnv, input: { title: string; lyrics: string; music: string }) {
   const res = await fetch(`${KIE}/jobs/createTask`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${env.KIE_API_KEY}` },
@@ -110,11 +110,11 @@ async function startRun(env: SongEnv, input: { title: string; lyrics: string; mu
   throw new Error(REFUSED.test(error) ? 'lyrics' : 'make')
 }
 
-type Run = { state: 'running' } | { state: 'failed'; reason: 'lyrics' | 'make' } | { state: 'done'; urls: string[] }
+export type Run = { state: 'running' } | { state: 'failed'; reason: 'lyrics' | 'make' } | { state: 'done'; urls: string[] }
 type RawTrack = { audio_url?: string; audioUrl?: string; source_audio_url?: string; url?: string }
 
 /** Where a run stands. A question that could not be asked reads as still running. */
-async function getRun(env: SongEnv, task: string): Promise<Run> {
+export async function getRun(env: SongEnv, task: string): Promise<Run> {
   try {
     const res = await fetch(`${KIE}/jobs/recordInfo?taskId=${encodeURIComponent(task)}`, {
       headers: { authorization: `Bearer ${env.KIE_API_KEY}` },

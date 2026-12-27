@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
 import { PopupCard } from '../components/PopupCard'
 import type { CardData } from '../lib/popupCard'
+import { SAMPLE_CARD } from '../lib/specialSample'
 
 // The pop-up card with made-up friends, to look at while it is being designed. Shown on the dev server only.
 const NAMES = ['ゆい', 'そうた', 'みお', 'はな', 'りく', 'さき', 'こうき', 'えま', 'ママ', 'けんた', 'あおい', 'ひなた', 'れん', 'つむぎ', 'はると', 'めい']
@@ -12,7 +13,8 @@ function Lab() {
   const [sealed, setSealed] = useState(false)
   const [phone, setPhone] = useState(false)
   const [step, setStep] = useState('')
-  const data: CardData = {
+  // ?sample: the card sold as the sample of 特別版, to make its picture from.
+  const data: CardData = typeof location !== 'undefined' && location.search.includes('sample') ? (location.search.includes('plain') ? { ...SAMPLE_CARD, special: false, lines: [] } : SAMPLE_CARD) : {
     title: 'ゆいのあけおめポスト', owner: 'ゆい', count: n, sealed,
     friends: NAMES.slice(0, n).map((name, i) => ({ name, sticker: STAMPS[i % STAMPS.length] })),
     lines: sealed ? [] : ['今年もいっぱい遊ぼうね！', '受験がんばれ、応援してる', 'また旅行いこう'],

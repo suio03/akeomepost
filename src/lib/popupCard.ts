@@ -18,9 +18,15 @@ export type CardData = {
   lines: string[]
   /** Before New Year the card opens only part of the way and a seal lies on the page. */
   sealed: boolean
+  /** 特別版カード: a gold mark on the cover. */
+  special?: boolean
+  /** A special card whose words are not chosen yet: empty slips stand where they will go. */
+  slots?: boolean
 }
 export type CardHandle = {
   toggle: () => void
+  /** The friend standing at `who` hops, as when tapped; -1: all of them, one after the other. */
+  hop: (who: number) => void
   /** The card as it stands now, as a tall picture (1080 × 1920) with the site's name under it. */
   picture: () => Promise<Blob>
   dispose: () => void
@@ -150,14 +156,36 @@ function insideSheet(d: CardData, paper: HTMLImageElement | null) {
   x.textAlign = 'center'
   x.textBaseline = 'middle'
   x.fillStyle = '#c2421f'
-  const wordy = !d.sealed && d.lines.length > 0
+  // A special card keeps room for its words before they are chosen: empty slips where they will go.
+  const waiting = !!d.slots && d.lines.length === 0
+  const wordy = waiting || (!d.sealed && d.lines.length > 0)
   x.font = `400 ${wordy ? 120 : 150}px ${FONT}`
   x.fillText('あけましておめでとう', 1000, wordy ? 1010 : 1060)
   x.fillStyle = '#1f2433'
   const to = d.owner ? `${d.owner}へ　みんなより` : 'みんなより'
   fit(x, to, 700, wordy ? 60 : 84, 1500)
   x.fillText(to, 1000, wordy ? 1112 : 1200)
-  if (d.sealed) {
+  if (waiting) {
+    const sw = 580, gap = 36, left = 1000 - (3 * sw + 2 * gap) / 2
+    for (let i = 0; i < 3; i++) {
+      x.save()
+      x.translate(left + i * (sw + gap) + sw / 2, 1262)
+      x.rotate((i - 1) * 0.03)
+      roundRect(x, -sw / 2, -78, sw, 156, 16)
+      x.fillStyle = 'rgba(255,253,248,0.7)'
+      x.fill()
+      x.setLineDash([18, 14])
+      x.strokeStyle = '#ebb84a'; x.lineWidth = 5; x.stroke()
+      x.setLineDash([])
+      x.fillStyle = '#a07a2a'
+      x.font = `400 46px ${FONT}`
+      x.fillText(i === 1 ? '元旦にえらぶ言葉' : 'ひとこと', 0, 2)
+      x.restore()
+    }
+    x.fillStyle = '#595e6e'
+    x.font = `400 44px ${FONT}`
+    x.fillText(d.sealed ? `${d.count}通の年賀状は、1月1日0時に開きます` : '年賀状からえらんだ言葉が、ここにのります', 1000, 1408)
+  } else if (d.sealed) {
     x.fillStyle = '#595e6e'
     x.font = `400 58px ${FONT}`
     x.fillText(`${d.count}通の年賀状は、1月1日0時に開きます`, 1000, 1300)
@@ -228,6 +256,22 @@ function coverFace(d: CardData, img: HTMLImageElement | null) {
     x.fillStyle = '#f2c35a'
     x.font = `400 46px ${FONT}`
     x.fillText(`2027年 元旦　年賀状 ${d.count}通`, 500, 455)
+    if (d.special) {
+      // A gold seal in the corner.
+      x.save()
+      x.translate(888, 112)
+      x.rotate(0.2)
+      x.fillStyle = '#f2c35a'
+      x.beginPath()
+      for (let i = 0; i < 32; i++) { const a = (i / 32) * Math.PI * 2, r = i % 2 ? 78 : 88; x.lineTo(Math.cos(a) * r, Math.sin(a) * r) }
+      x.closePath(); x.fill()
+      x.strokeStyle = '#a8431f'; x.lineWidth = 3
+      x.beginPath(); x.arc(0, 0, 66, 0, Math.PI * 2); x.stroke()
+      x.fillStyle = '#8f2d12'
+      x.font = `400 40px ${FONT}`
+      x.fillText('特別版', 0, 2)
+      x.restore()
+    }
     return c
   }
   x.fillStyle = '#c2421f'
@@ -588,6 +632,10 @@ export async function mountCard(el: HTMLElement, d: CardData, on: CardEvents = {
 
   return {
     toggle,
+    hop(who) {
+      const now = performance.now()
+      for (const p of pieces) if (p.who >= 0 && (who < 0 || p.who === who)) p.tapped = who < 0 ? now + p.who * 70 : now
+    },
     async picture() {
       const w = 1080, h = 1920
       const ratio = renderer.getPixelRatio()
