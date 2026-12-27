@@ -149,6 +149,29 @@ export function markSendStep(id: string) {
   all[id] = { ...all[id], shown: [...(all[id]?.shown ?? []), Date.now()] }
   write('ap_send_step', all)
 }
+/** True for a post made with the send step whose link this browser never sent: its owner is told so on every visit. */
+export const linkUnsent = (id: string) => { const s = sendSteps()[id]; return !!s && !s.sent }
+/** The owner sent the owner link to their own LINE or put the reminder in a calendar, per post (ReminderCard, the keep step). */
+export const reminded = (id: string) => !!read<Record<string, number>>('ap_remind', {})[id]
+export function markReminded(id: string) {
+  const all = read<Record<string, number>>('ap_remind', {})
+  all[id] = 1
+  write('ap_remind', all)
+}
+
+/** This browser's arm of an experiment, drawn once with equal chances and kept. Without storage: the first arm. */
+export function expArm<T extends string>(key: string, arms: readonly T[]): T {
+  try {
+    const kept = localStorage.getItem(key) as T | null
+    if (kept && arms.includes(kept)) return kept
+    const drawn = arms[Math.floor(Math.random() * arms.length)]
+    localStorage.setItem(key, drawn)
+    return drawn
+  } catch {
+    return arms[0]
+  }
+}
+
 export function markLinkSent(id: string) {
   const all = sendSteps()
   if (!all[id] || all[id].sent) return

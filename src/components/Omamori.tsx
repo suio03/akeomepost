@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { savePictures, track } from '../lib/client'
+import { expArm, savePictures, track } from '../lib/client'
 import { OMAMORI, OMAMORI_NOTE, PAY_ONCE, omamoriKind, type OmamoriKind } from '../lib/shared'
 import { makeCharmPic } from '../lib/sharePic'
 import { Hagaki } from './Hagaki'
@@ -19,13 +19,22 @@ export function Charm({ kind, className }: { kind: string; className?: string })
 }
 
 /**
+ * Experiment charm_sheet, on the sheet that takes the payment. In 14 days 81 visitors opened it, 1 tried to pay, and half
+ * of those who closed it did so within 2.6 s: it showed a small picture, the price and the ways to pay. `preview` shows
+ * first what the owner gets on New Year's Day (as CharmReveal draws it), `preview_100` the same at ¥100.
+ */
+const SHEET_ARMS = ['control', 'preview', 'preview_100'] as const
+const sheetArm = () => expArm('ak_exp_charm_sheet', SHEET_ARMS)
+
+/**
  * Under a posted letter: the writer can hang an お守り on it for the post's owner. Shows the owner's post in small with
  * the charm on the writer's own card, six kinds to pick from and the price; paying opens a sheet. Once given it says so.
  */
-export function OmamoriGift({ postId, owner, from, sticker, given, sale, clientId, live, plaque, hint, reload }: {
-  postId: string; owner: string | null; from: string; sticker: string; given: string | null
+export function OmamoriGift({ postId, owner, from, sticker, given, sale, clientId, live, plaque, hint, unlocked, reload }: {
+  postId: string; owner: string | null; from: string; sticker: string; given: string | null; unlocked?: boolean
   sale: { yen: number } | null; clientId?: string; live: boolean; plaque: string; hint: string; reload: () => void
 }) {
+  const [arm] = useState(sheetArm)
   const [kind, setKind] = useState<OmamoriKind>(OMAMORI.kinds[0].id)
   const [sheet, setSheet] = useState(false)
   const [paying, setPaying] = useState(false)
@@ -34,8 +43,13 @@ export function OmamoriGift({ postId, owner, from, sticker, given, sale, clientI
   const offer = !done && !!sale && !!clientId
   const prepay = usePrepay(clientId, live)
   useEffect(() => {
-    if (offer) track('omamori_offer_shown')
-  }, [offer])
+    if (!offer) return
+    track('omamori_offer_shown')
+    track('experiment_exposure', { experiment: 'charm_sheet', arm })
+  }, [offer, arm])
+  const trial = arm === 'preview_100'
+  const yen = trial ? OMAMORI.trialYen : (sale?.yen ?? OMAMORI.yen)
+  const order: Record<string, string> = trial ? { charm: kind, price: 'trial' } : { charm: kind }
   const who = owner ? `${owner}さん` : 'ポストの持ち主'
   const k = omamoriKind(done ?? kind)!
 
@@ -83,24 +97,43 @@ export function OmamoriGift({ postId, owner, from, sticker, given, sale, clientI
         ))}
       </div>
       <p className="charm-wish" aria-live="polite">「{k.wish}」</p>
-      <button type="button" className="btn btn-red" onClick={() => { setSheet(true); track('omamori_pay_opened', { charm: kind }) }}>
-        このお守りを贈る　¥{sale!.yen}
+      <button type="button" className="btn btn-red" onClick={() => { setSheet(true); track('omamori_pay_opened', { charm: kind, arm }) }}>
+        このお守りを贈る　¥{yen}
       </button>
       <p className="charm-fine pay-once">{PAY_ONCE}</p>
       <p className="charm-fine">税込。{OMAMORI_NOTE}</p>
       {sheet && (
-        <Sheet title="お守りを贈る" onClose={() => { if (!paying) { setSheet(false); track('omamori_pay_closed') } }}>
+        <Sheet title={arm !== 'control' && owner ? `${who}へのお守り` : 'お守りを贈る'} onClose={() => { if (!paying) { setSheet(false); track('omamori_pay_closed', { arm }) } }}>
           <div className="kinen-offer charm-pay">
-            <Charm kind={kind} className="charm-pay-pic" />
-            <p className="kinen-what">{k.label}のお守りを1つ</p>
-            <p className="kinen-price">¥{sale!.yen}<small>（税込）</small></p>
-            <p className="pay-once">{PAY_ONCE}</p>
+            {arm === 'control' ? (
+              <>
+                <Charm kind={kind} className="charm-pay-pic" />
+                <p className="kinen-what">{k.label}のお守りを1つ</p>
+                <p className="kinen-price">¥{yen}<small>（税込）</small></p>
+                <p className="pay-once">{PAY_ONCE}</p>
+              </>
+            ) : (
+              <>
+                <p className="charm-see">{unlocked ? `年賀状を開けた${who}には、こう届きます` : `1月1日、${who}にはこう届きます`}</p>
+                <div className="charm-prev" aria-hidden="true">
+                  <div className="charm-rays" />
+                  <Charm kind={kind} />
+                  <div className="charm-txt">
+                    <p>{from}さんから</p>
+                    <h3>{k.label}のお守り</h3>
+                    <em>「{k.wish}」</em>
+                  </div>
+                </div>
+                <p className="kinen-what">{unlocked ? '年賀状といっしょに、すぐ届きます' : '年賀状といっしょに、元日に届きます'}</p>
+                <p className="charm-cost"><b>¥{yen}<small>（税込）</small></b><span>1回かぎり・自動更新なし・登録不要</span></p>
+              </>
+            )}
             <PassPay
-              item="omamori" postId={postId} clientId={clientId!} live={live} yen={sale!.yen} order={{ charm: kind }} onBusy={setPaying}
-              label={`¥${sale!.yen}を支払って贈る`}
+              item="omamori" postId={postId} clientId={clientId!} live={live} yen={yen} order={order} onBusy={setPaying}
+              label={`¥${yen}を支払って贈る`}
               onPaid={() => { setSheet(false); setDone(kind); reload() }}
             />
-            <p className="kinen-fine">{OMAMORI_NOTE}{who}のポストで年賀状にかかり、元旦に年賀状と一緒に開きます。</p>
+            <p className="kinen-fine">{arm === 'control' ? `${OMAMORI_NOTE}${who}のポストで年賀状にかかり、元旦に年賀状と一緒に開きます。` : OMAMORI_NOTE}</p>
           </div>
         </Sheet>
       )}

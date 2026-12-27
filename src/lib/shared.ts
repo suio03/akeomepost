@@ -28,9 +28,10 @@ export const STICKERS = [
 ] as const
 /**
  * The stamps the form shows at first, most used first; the rest open behind ほかの切手. Of the 955 letters up to
- * 2026-12-25 these eight were on 81% (hitsuji, the one a new letter starts with, on 43%).
+ * 2026-12-25 the eight then shown were on 81% (hitsuji, the one a new letter starts with, on 43%). Since 2026-12-27
+ * two foil stamps, now free, stand in for hatsuhinode and torii.
  */
-export const TOP_STICKERS: readonly string[] = ['hitsuji', 'manekineko', 'ume', 'fuji', 'kagamimochi', 'otoshidama', 'hatsuhinode', 'torii']
+export const TOP_STICKERS: readonly string[] = ['hitsuji', 'manekineko', 'kin-tai', 'ume', 'fuji', 'niji-hitsuji', 'kagamimochi', 'otoshidama']
 const NAMES: Record<(typeof STICKERS)[number], string> = {
   hitsuji: '干支のひつじ', kagamimochi: '鏡餅', kadomatsu: '門松', hatsuhinode: '初日の出', fuji: '富士山', torii: '初詣',
   tsuru: '鶴', kame: '亀', ume: '梅', matsu: '松', takarabune: '宝船', daruma: 'だるま', manekineko: '招き猫',
@@ -38,7 +39,8 @@ const NAMES: Record<(typeof STICKERS)[number], string> = {
   hamaya: '破魔矢', osechi: 'おせち', otoso: 'お屠蘇', otoshidama: 'お年玉',
 }
 /**
- * 記念切手: stamps printed on foil paper, sold as one set per season (PASS). `foil` is the paper: gold leaf or aurora.
+ * 記念切手: stamps printed on foil paper, free for every writer since 2026-12-27 (until then sold as a set, PASS).
+ * `foil` is the paper: gold leaf or aurora.
  * The id is the stored value; `file` is the artwork it shares with /stickers.
  */
 export const SPECIAL_STAMPS = [
@@ -84,6 +86,8 @@ export const SONG = {
  */
 export const OMAMORI = {
   yen: 300,
+  /** The lower price of experiment charm_sheet's arm preview_100. */
+  trialYen: 100,
   kinds: [
     { id: 'kenko', label: '健康祈願', short: '健康', wish: '元気に一年すごせますように' },
     { id: 'kaiun', label: '開運招福', short: '開運', wish: 'いいことがたくさんありますように' },

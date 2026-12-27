@@ -15,18 +15,21 @@
     "@anthropic-ai/sdk": "^1.25.0",
     "@fontsource-variable/nunito": "^5.3.0",
     "@fontsource/yuji-boku": "^5.3.2",
+    "@fontsource/yusei-magic": "^6.0.0",
     "@fontsource/zen-maru-gothic": "^5.3.1",
     "@resvg/resvg-wasm": "^2.6.2",
     "@tanstack/react-router": "1.170.44",
     "@tanstack/react-start": "1.169.2",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "three": "0.170"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.26.0",
     "@types/node": "^22.20.5",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "@types/three": "0.170",
     "@vitejs/plugin-react": "^6.0.1",
     "typescript": "^6.0.2",
     "vite": "^8.0.0",

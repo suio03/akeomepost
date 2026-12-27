@@ -5,7 +5,7 @@ import { cloudflare } from '@cloudflare/vite-plugin'
 
 const SITE_URL = 'https://akeomepost.com'
 // Post pages (/p/…), "My posts", the operator page and the API are per-visitor: never prerendered or in the sitemap.
-const PRIVATE = ['/p/', '/my', '/api/']
+const PRIVATE = ['/p/', '/my', '/api/', '/lab']
 
 export default defineConfig({
   plugins: [

@@ -1,10 +1,10 @@
 import { waitUntil } from 'cloudflare:workers'
 import {
-  IDLE_DAYS, LIMITS, OMAMORI, PASS, SONG, clean, cleanBody, hasContactOrLink, isKanji, isDesign, isGreet, isReportReason, isSpecialStamp, isSticker, isTheme, isTone, isUnlocked, omamoriKind, songStyle, themeNeeds, seasonEnd, seasonFor, unlockAt,
+  IDLE_DAYS, LIMITS, OMAMORI, PASS, SONG, clean, cleanBody, hasContactOrLink, isKanji, isDesign, isGreet, isReportReason, isSticker, isTheme, isTone, isUnlocked, omamoriKind, songStyle, themeNeeds, seasonEnd, seasonFor, unlockAt,
 } from '../lib/shared'
 import { sniff, stripMetadata } from './image'
 import { createPassOrder, finishPassOrder, paySetup, type PayEnv } from './paypal'
-import { advanceSong, dropSongs, ownerSong, songAudio, songOn, writerSong, type SongRow } from './song'
+import { advanceSong, dropSongs, ownerSong, songAudio, writerSong, type SongRow } from './song'
 
 /**
  * PAY: how 記念切手 are paid for. Unset: not on sale. 'paypal': through PayPal (src/server/paypal.ts; PAYPAL_ENV says
@@ -228,7 +228,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       : null
   const hasPass = async () => !!(await passRow())
   /** 歌の贈りもの is sold here: payments are on and the song makers' keys are set. */
-  const songSale = payMode === 'paypal' && songOn(env)
+  // 歌の贈りもの is no longer sold to writers (2026-12-27).
+  const songSale = false as boolean
   /** お守り is sold here: payments are on. */
   const charmSale = payMode === 'paypal'
   /** This writer's letter in this post. */
@@ -341,7 +342,6 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     if (!from) return fail('from_required')
     if (!text) return fail('body_required')
     if (!isSticker(body.sticker)) return fail('bad_sticker')
-    if (isSpecialStamp(body.sticker) && !(await hasPass())) return fail('pass_required', 402)
     if (hasContactOrLink(from) || hasContactOrLink(text)) return fail('no_links')
     // A page loaded before the picture side existed sends neither: the letter then gets the defaults (faceOf).
     const greet = isGreet(body.greet) ? body.greet : null
@@ -531,14 +531,16 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
        ON CONFLICT (letter_id) DO UPDATE SET kind = excluded.kind, updated_at = excluded.updated_at WHERE status = 'unpaid'`,
     ).bind(lid, id, writerHash, charm.id, now, now).run()
     const ref = randomId(14)
+    // Experiment charm_sheet: the arm preview_100 sells at the lower price; the page says which price it showed.
+    const yen = body.price === 'trial' ? OMAMORI.trialYen : OMAMORI.yen
     // The kind is part of what the order is for, so a payment can only give the charm it was made for.
     const order = await createPassOrder(env, {
-      ref, customId: `omamori:${lid}:${charm.id}:${writerHash}`, yen: OMAMORI.yen, kind,
+      ref, customId: `omamori:${lid}:${charm.id}:${writerHash}`, yen, kind,
       description: `お守り ${post.season}`, returnUrl: `${url.origin}/p/${id}`,
     })
     await env.DB.prepare(
       'INSERT OR IGNORE INTO pass_orders (order_id, ref, writer_hash, season, kind, yen, status, ip_hash, created_at, updated_at, item, letter_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-    ).bind(order, ref, writerHash, post.season, kind, OMAMORI.yen, 'created', ipHash, now, now, 'omamori', lid).run()
+    ).bind(order, ref, writerHash, post.season, kind, yen, 'created', ipHash, now, now, 'omamori', lid).run()
     return json({ order })
   }
 
@@ -551,7 +553,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     if (typeof body.order !== 'string' || !/^[A-Z0-9]{8,32}$/.test(body.order)) return fail('bad_order')
     const charm = omamoriKind(body.charm)
     if (!charm) return fail('bad_charm')
-    const done = await finishPassOrder(env, body.order, `omamori:${lid}:${charm.id}:${writerHash}`, OMAMORI.yen)
+    const yen = body.price === 'trial' ? OMAMORI.trialYen : OMAMORI.yen
+    const done = await finishPassOrder(env, body.order, `omamori:${lid}:${charm.id}:${writerHash}`, yen)
     const now = Date.now()
     if (done.status === 'paid') {
       const [given] = await env.DB.batch([
@@ -564,7 +567,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       ])
       if (given.meta.changes && env.PAYPAL_ENV === 'live') {
         const o = await env.DB.prepare('SELECT kind FROM pass_orders WHERE order_id = ?').bind(body.order).first<{ kind: string }>()
-        sendRevenue(req, OMAMORI.yen, { item: 'omamori', charm: charm.id, provider: 'paypal', method: o?.kind ?? '' })
+        sendRevenue(req, yen, { item: 'omamori', charm: charm.id, provider: 'paypal', method: o?.kind ?? '' })
       }
       return json({ status: 'paid' })
     }

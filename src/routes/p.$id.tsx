@@ -12,13 +12,12 @@ import { type Kuji, drawKuji, kujiOf, kujiText } from '../lib/kuji'
 import { DmSheet, PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, StorySheet, copyText, igUrl, inviteText, lineHref, openOut, usePics, useSharePic, xHref, lettersStep } from '../components/Share'
 import {
   ApiError, ERRORS, markRewardSeen, markSeen, rewardSeen, seenOf, IN_APP_NAME, api, draftCameBack, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
-  ownerUrl, postUrl, rememberOwned, savePictures, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, groupsSent, markGroupSent, resendDone, markResendDone, markLinkSent, markSendStep, sendStepDue, type InApp,
+  ownerUrl, postUrl, rememberOwned, savePictures, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, groupsSent, markGroupSent, resendDone, markResendDone, markLinkSent, markSendStep, sendStepDue, linkUnsent, reminded, markReminded, type InApp,
 } from '../lib/client'
-import { PassPay } from '../components/PassPay'
-import { preparePay } from '../lib/pay'
 import { SongGift, SongPlayer, type GivenSong, type MySong } from '../components/SongGift'
 import { Charm, CharmReveal, OmamoriGift } from '../components/Omamori'
-import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, PASS, REWARD_THEMES, SPECIAL_STAMPS, THEMES, TONES, STICKERS, STICKER_ART, TOP_STICKERS, etoOf, faceOf, foilOf, isSpecialStamp, isSticker, isUnlocked, lateLine, matsuEnd, PAY_ONCE, OMAMORI, omamoriKind } from '../lib/shared'
+import { PopupCard } from '../components/PopupCard'
+import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, REWARD_THEMES, SPECIAL_STAMPS, THEMES, TONES, STICKERS, STICKER_ART, TOP_STICKERS, etoOf, faceOf, foilOf, isSpecialStamp, isSticker, isUnlocked, lateLine, matsuEnd, OMAMORI, omamoriKind } from '../lib/shared'
 import { prepareImage, type Prepared } from '../lib/compressImage'
 import { makeArtPic, makeKujiPic } from '../lib/sharePic'
 
@@ -142,6 +141,16 @@ function PostPage() {
   // Kinds of group chat the owner already sent the link to from this browser (GroupPicks).
   const [sentGroups, setSentGroups] = useState<string[]>([])
   useEffect(() => setSentGroups(groupsSent(id)), [id])
+
+  // A post whose link this browser never sent (A new post's send step was left with あとで): said on top at every visit.
+  const [unsent, setUnsent] = useState(false)
+  useEffect(() => {
+    const check = () => setUnsent(linkUnsent(id))
+    check()
+    // Back from LINE after sending.
+    document.addEventListener('visibilitychange', check)
+    return () => document.removeEventListener('visibilitychange', check)
+  }, [id, modal, sentGroups])
 
   const flash = useCallback((t: string) => {
     setToast(t)
@@ -394,6 +403,23 @@ function PostPage() {
   // A friend about to write on a phone: who is asking up top, days left in a chip; how it works sits under the box.
   const ask = canWrite && !unlocked && daysLeft >= 1
   const empties = Array.from({ length: slots - count })
+  // On a phone, an owner with letters comes back for the card and the letters: those come first, and sending moves
+  // under them (the bar at the foot of the screen sends too).
+  const lean = post.isOwner && !unlocked && narrow && count >= CARD_FROM
+  // Sending first: a letter of the owner's own, to a friend who has no post yet.
+  const giftEntry = post.isOwner && !unlocked && (
+    <Link to="/send" className="sent-row gift-entry" onClick={() => track('cta_gift', { from: 'owner' })}>
+            <svg className="sent-env" viewBox="0 0 34 26" aria-hidden="true">
+              <rect x="1" y="1" width="32" height="24" rx="4" />
+              <path d="M2 3l15 11L32 3" />
+            </svg>
+            <span className="sent-copy">
+              <b>こちらから先に、年賀状を出す</b>
+              <span>ポストがない友だちにも出せます。受け取った友だちから、返事が届きます</span>
+            </span>
+            <span className="gift-go">書く ›</span>
+          </Link>
+  )
   const replies = post.isOwner && (
     <>
       <OwnerReplies postId={post.id} letters={post.letters} />
@@ -499,7 +525,7 @@ function PostPage() {
             {post.isOwner ? 'あなたのあけおめポスト' : ask && owner ? `${owner}から、年賀状のおねがい` : `${post.season}年 ${etoOf(post.season)}年の年賀状`}
           </div>
           <h1>{post.name}</h1>
-          <p>
+          {!lean && <p>
             {post.isOwner
               ? unlocked
                 ? '元旦になりました。届いた年賀状を1通ずつ開けてみよう。'
@@ -511,7 +537,7 @@ function PostPage() {
                 : unlocked
                   ? post.closed ? '元旦になりました。' : `${lateLine(post.season)}投函すると、すぐ持ち主に届きます。`
                   : `ひとこと年賀状を書いて投函しよう。${post.season}年1月1日0時まで封をしたまま届きます。`}
-          </p>
+          </p>}
           <div className="stats">
             <span className="chip">{count}通 届いています</span>
             {news && news.ids.length > 0 && (
@@ -567,7 +593,22 @@ function PostPage() {
           <ResendNotice post={post} />
         )}
 
-        {post.isOwner && !unlocked && (
+        {post.isOwner && !unlocked && !post.gift && !post.closed && count === 0 && unsent && modal?.kind !== 'send' && (
+          <UnsentNotice
+            igFirst={igFirst}
+            onLine={() => {
+              track('link_shared', { from: 'unsent', via: 'line', letters: '0' })
+              markLinkSent(post.id)
+              setUnsent(false)
+              openOut(lineHref(inviteText(post), shareUrl(post.id, 'line', 'owner')))
+            }}
+            onStory={() => setModal({ kind: 'story', from: 'unsent' })}
+          />
+        )}
+
+        {lean && <CardRow post={post} unlocked={unlocked} big />}
+
+        {post.isOwner && !unlocked && !lean && (
           <div className="own-view">
             <p><span>この画面が見えるのは、あなただけ。</span><span>友だちには、年賀状を書くページが開きます。</span></p>
             <button type="button" onClick={() => { track('friend_view_shown', { letters: lettersStep(count) }); setPeek(post.id); window.scrollTo(0, 0) }}>
@@ -576,7 +617,7 @@ function PostPage() {
           </div>
         )}
 
-        {post.isOwner && !unlocked && (
+        {post.isOwner && !unlocked && !lean && (
           <div className="send-card">
             <SendGoal count={count} theme={post.theme} onLook={() => setModal({ kind: 'look' })} groups={groupsOpen && !igFirst} igFirst={igFirst} />
             {groupsOpen && !igFirst && <GroupPicks post={post} sent={sentGroups} onSent={setSentGroups} />}
@@ -590,6 +631,10 @@ function PostPage() {
             )}
           </div>
         )}
+
+        {post.isOwner && count >= CARD_FROM && !lean && <CardRow post={post} unlocked={unlocked} />}
+
+        {post.isOwner && !unlocked && <CharmCarried id={post.id} />}
 
         {/* Under the send buttons: a new owner's first screen is for sending the link, not for a warning. */}
         {post.isOwner && inApp && <InAppNotice app={inApp} id={post.id} onLink={() => askOwnerLink('inapp')} />}
@@ -611,24 +656,9 @@ function PostPage() {
           </div>
         )}
 
-        {post.isOwner && !unlocked && <CharmCarried id={post.id} />}
+        {!lean && giftEntry}
 
-        {/* Sending first: a letter of the owner's own, to a friend who has no post yet. */}
-        {post.isOwner && !unlocked && (
-          <Link to="/send" className="sent-row gift-entry" onClick={() => track('cta_gift', { from: 'owner' })}>
-            <svg className="sent-env" viewBox="0 0 34 26" aria-hidden="true">
-              <rect x="1" y="1" width="32" height="24" rx="4" />
-              <path d="M2 3l15 11L32 3" />
-            </svg>
-            <span className="sent-copy">
-              <b>こちらから先に、年賀状を出す</b>
-              <span>ポストがない友だちにも出せます。受け取った友だちから、返事が届きます</span>
-            </span>
-            <span className="gift-go">書く ›</span>
-          </Link>
-        )}
-
-        {!unlocked && replies}
+        {!unlocked && !lean && replies}
 
         <Cabinet
           plaque={`${post.season}年 元旦`}
@@ -658,6 +688,21 @@ function PostPage() {
             <EmptySlot key={`e${i}`} plus={canWrite && i === 0} onClick={() => clickLetter(null)} />
           ))}
         </Cabinet>
+
+        {lean && (
+          <>
+            <div className="send-card send-lean">
+              <SendGoal count={count} theme={post.theme} onLook={() => setModal({ kind: 'look' })} groups={false} igFirst={igFirst} />
+            </div>
+            {giftEntry}
+            {replies}
+            <div className="own-view">
+              <button type="button" onClick={() => { track('friend_view_shown', { letters: lettersStep(count) }); setPeek(post.id); window.scrollTo(0, 0) }}>
+                友だちの画面を見る
+              </button>
+            </div>
+          </>
+        )}
 
         {/* From New Year's Day the letters to open come first. */}
         {unlocked && replies}
@@ -836,25 +881,33 @@ function PostPage() {
             <button type="button" className="btn btn-red" style={{ width: '100%' }} onClick={() => wear(r.id, 'reward')}>
               「{r.label}」に着せかえる
             </button>
-            <div className="reward-tell">
-              <p>{r.at}通とどいたこと、ストーリーでも知らせよう。見た人も年賀状を書けます。</p>
-              <button
-                type="button"
-                className="btn btn-ig"
-                style={{ width: '100%' }}
-                onPointerEnter={() => pic.prepare('invite')}
-                onTouchStart={() => pic.prepare('invite')}
-                disabled={pic.busy === 'invite'}
-                onClick={() => {
-                  track('share_prompt_clicked', { at: 'reward', via: 'instagram', n: r.at })
-                  track('link_shared', { from: 'reward', via: 'instagram', letters: lettersStep(count) })
-                  pic.share('invite', 'instagram', 'owner')
-                }}
-              >
-                <span className="sh-ic">{ShareIcon.instagram}</span>
-                {pic.busy === 'invite' ? 'つくっています…' : 'ストーリーに投稿する'}
-              </button>
-            </div>
+            {igFirst ? (
+              <div className="reward-tell">
+                <p>{r.at}通とどいたこと、ストーリーでも知らせよう。見た人も年賀状を書けます。</p>
+                <button
+                  type="button"
+                  className="btn btn-ig"
+                  style={{ width: '100%' }}
+                  onPointerEnter={() => pic.prepare('invite')}
+                  onTouchStart={() => pic.prepare('invite')}
+                  disabled={pic.busy === 'invite'}
+                  onClick={() => {
+                    track('share_prompt_clicked', { at: 'reward', via: 'instagram', n: r.at })
+                    track('link_shared', { from: 'reward', via: 'instagram', letters: lettersStep(count) })
+                    pic.share('invite', 'instagram', 'owner')
+                  }}
+                >
+                  <span className="sh-ic">{ShareIcon.instagram}</span>
+                  {pic.busy === 'invite' ? 'つくっています…' : 'ストーリーに投稿する'}
+                </button>
+              </div>
+            ) : (
+              // Of 533 owners shown the story button here none tapped it; 107 used the named groups on the post itself.
+              <div className="reward-tell">
+                <p>{sentGroups.length ? 'まだ送っていないグループにも送ると、もっと届きます。' : 'グループLINEにも送ると、もっと届きます。'}どのグループに送る？</p>
+                <GroupPicks post={post} sent={sentGroups} onSent={setSentGroups} from="reward" onPick={() => track('share_prompt_clicked', { at: 'reward', via: 'line', n: r.at })} />
+              </div>
+            )}
             <button type="button" className="btn-link reward-later" onClick={() => setModal(null)}>
               あとで
             </button>
@@ -863,6 +916,12 @@ function PostPage() {
       })()}
       {modal?.kind === 'share' && (
         <Sheet title={post.isOwner ? '友だちにリンクを送ろう' : 'このポストをシェア'} onClose={() => setModal(null)}>
+          {lean && groupsOpen && (
+            <div className="grp-sheet">
+              <p>どのグループに送る？</p>
+              <GroupPicks post={post} sent={sentGroups} onSent={setSentGroups} />
+            </div>
+          )}
           <SharePanel post={post} who={post.isOwner ? 'owner' : 'friend'} flash={flash} pic={pic} igFirst={post.isOwner && igFirst} onStory={post.isOwner ? () => setModal({ kind: 'story', from: 'owner' }) : undefined} onDm={post.isOwner ? (copied) => setModal({ kind: 'dm', copied }) : undefined} />
         </Sheet>
       )}
@@ -890,6 +949,29 @@ function PostPage() {
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
     </>
+  )
+}
+
+/**
+ * An owner whose link was never sent and who has no letters: 37% of the 1,147 posts on 2026-12-27 had none, and the
+ * full-screen send step comes back only once. This says so on top of the post at every visit, with the button to send.
+ */
+function UnsentNotice({ igFirst, onLine, onStory }: { igFirst: boolean; onLine: () => void; onStory: () => void }) {
+  useEffect(() => { track('unsent_shown') }, [])
+  return (
+    <div className="notice unsent" role="status">
+      <h2>まだ、だれにも送っていません</h2>
+      <p>リンクを送らないと、年賀状は1通も届きません。{igFirst ? 'ストーリーに貼ると、見た友だちが書いてくれます。' : 'グループLINEに貼ると、いちばん届きます。'}</p>
+      {igFirst ? (
+        <button type="button" className="btn btn-ig" onClick={onStory}>
+          <span className="sh-ic">{ShareIcon.instagram}</span>ストーリーに投稿する
+        </button>
+      ) : (
+        <button type="button" className="btn btn-green" onClick={onLine}>
+          <span className="sh-ic">{ShareIcon.line}</span>LINEで送る
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -937,14 +1019,15 @@ const GROUPS = [
   { id: 'local', label: '地元の友だち' },
 ] as const
 
-function GroupPicks({ post, sent, onSent }: { post: Post; sent: string[]; onSent: (g: string[]) => void }) {
+function GroupPicks({ post, sent, onSent, from = 'group', onPick }: { post: Post; sent: string[]; onSent: (g: string[]) => void; from?: 'group' | 'reward'; onPick?: () => void }) {
   const letters = lettersStep(post.letters.length)
   function pick(g: string) {
     const text = g === 'family'
       ? '今年はLINEで年賀状を集めています📮 ひとこと書いて投函してくれたら、元旦にまとめて開けます'
       : inviteText(post)
-    track('group_pick', { group: g, letters, again: sent.includes(g) ? 1 : 0 })
-    track('link_shared', { from: 'group', via: 'line', letters })
+    track('group_pick', { group: g, letters, again: sent.includes(g) ? 1 : 0, from })
+    track('link_shared', { from, via: 'line', letters })
+    onPick?.()
     markGroupSent(post.id, g)
     markLinkSent(post.id)
     onSent([...new Set([...sent, g])])
@@ -1023,9 +1106,11 @@ function ResendNotice({ post }: { post: Post }) {
 function SendStep({ post, n, igFirst, pic, onStory, onClose }: { post: Post; n: 1 | 2; igFirst: boolean; pic: ReturnType<typeof useSharePic>; onStory: () => void; onClose: () => void }) {
   const [copied, setCopied] = useState<'instagram' | 'copy' | null>(null)
   const later = () => {
-    if (!copied) track('send_step_closed', { n })
+    if (keepRef.current === 'ask') track('keep_step_closed')
+    else if (!copied && !keepRef.current) track('send_step_closed', { n })
     onClose()
   }
+  const keepRef = useRef<'ask' | 'done' | null>(null)
   const esc = useRef(later)
   esc.current = later
   useEffect(() => {
@@ -1033,11 +1118,21 @@ function SendStep({ post, n, igFirst, pic, onStory, onClose }: { post: Post; n: 
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+  // After LINE: the way back on New Year's Day. Only 2 owners had put the reminder in by 2026-12-27; the card for it sits
+  // at the foot of the post. Here it is the next step, on the screen the owner comes back to from LINE.
+  const [keep, setKeep] = useState<'ask' | 'done' | null>(null)
   const line = () => {
     track('link_shared', { from: 'send_step', via: 'line', letters: '0' })
     markLinkSent(post.id)
     openOut(lineHref(inviteText(post), shareUrl(post.id, 'line', 'owner')))
-    onClose()
+    if (!ownerKey(post.id) || reminded(post.id)) return onClose()
+    setKeep('ask')
+    track('keep_step_shown')
+  }
+  const keepIt = () => {
+    keepOnLine(post, 'send_step')
+    markReminded(post.id)
+    setKeep('done')
   }
   const instagram = async () => {
     pic.prepare('invite')
@@ -1056,6 +1151,7 @@ function SendStep({ post, n, igFirst, pic, onStory, onClose }: { post: Post; n: 
   }
   // A screenshot or another copy may have replaced the link meanwhile.
   const [again, setAgain] = useState(false)
+  keepRef.current = keep
   const recopy = async () => {
     if (!copied || !(await copyText(copied === 'instagram' ? igUrl(post.id, 'dm') : shareUrl(post.id, copied, 'owner')))) return
     setAgain(true)
@@ -1064,8 +1160,24 @@ function SendStep({ post, n, igFirst, pic, onStory, onClose }: { post: Post; n: 
   return (
     <div className="modal-back">
       <div className="modal full send-step" role="dialog" aria-modal="true" aria-labelledby="send-step-t">
-        <button type="button" className="step-later" onClick={later}>{copied ? '閉じる' : 'あとで'}</button>
-        {copied ? (
+        <button type="button" className="step-later" onClick={later}>{copied || keep === 'done' ? '閉じる' : 'あとで'}</button>
+        {keep ? (
+          <div className="step-body" role="status">
+            <p className="step-tag">{keep === 'done' ? '入口を用意しました' : 'リンクを送りました'}</p>
+            <h2 id="send-step-t">{keep === 'done' ? <>元旦に<br />ここから開けよう</> : <>つぎは、<br />元旦の入口を自分に</>}</h2>
+            <p className="step-lead">
+              {keep === 'done'
+                ? <><span>1月1日0時になったら、</span><span>自分のLINEのリンクから</span><span>年賀状を開けられます。</span></>
+                : <><span>1月1日0時に、</span><span>すぐ戻ってこられるように、</span><span>このポストの入口を</span><span>自分のLINEに送っておこう。</span></>}
+            </p>
+            {keep === 'ask' && (
+              <ol className="step-how">
+                <li>送り先は<b>「Keepメモ」</b>（自分だけのトーク）</li>
+                <li>友だちやグループには<b>送らない</b>でね</li>
+              </ol>
+            )}
+          </div>
+        ) : copied ? (
           <div className="step-body" role="status">
             <h2 id="send-step-t">リンクを<br />コピーしました</h2>
             <p className="step-link"><span className="sh-ic">{ShareIcon.link}</span>akeomepost.com/p/{post.id}</p>
@@ -1084,7 +1196,14 @@ function SendStep({ post, n, igFirst, pic, onStory, onClose }: { post: Post; n: 
           </div>
         )}
         <div className="step-foot">
-          {copied ? (
+          {keep ? (
+            <>
+              {keep === 'ask'
+                ? <button type="button" className="btn btn-gold send-main" onClick={keepIt}>自分のLINEに送る</button>
+                : <button type="button" className="btn btn-gold send-main" onClick={onClose}>自分のポストを見る</button>}
+              {keep === 'ask' && <button type="button" className="btn-link step-copy" onClick={later}>あとで</button>}
+            </>
+          ) : copied ? (
             <>
               <button type="button" className="btn btn-gold send-main" onClick={recopy}>{again ? 'コピーしました' : 'もう一度コピーする'}</button>
               <button type="button" className="btn-link step-copy" onClick={onClose}>自分のポストを見る</button>
@@ -1292,9 +1411,7 @@ function EmptySlot({ plus, onClick }: { plus: boolean; onClick: () => void }) {
 function ReminderCard({ post }: { post: Post }) {
   const [added, setAdded] = useState(false)
   useEffect(() => {
-    try {
-      setAdded(!!JSON.parse(localStorage.getItem('ap_remind') || '{}')[post.id])
-    } catch {}
+    setAdded(reminded(post.id))
   }, [post.id])
   const android = /Android/i.test(navigator.userAgent)
   const day = `${post.season}0101`
@@ -1309,11 +1426,7 @@ function ReminderCard({ post }: { post: Post }) {
       })
     : `/p/${post.id}/reminder.ics`
   const remember = () => {
-    try {
-      const m = JSON.parse(localStorage.getItem('ap_remind') || '{}')
-      m[post.id] = 1
-      localStorage.setItem('ap_remind', JSON.stringify(m))
-    } catch {}
+    markReminded(post.id)
     window.setTimeout(() => setAdded(true), 800)
   }
   return (
@@ -1386,6 +1499,54 @@ function inviteArm(): 'gift_first' | 'invite_first' {
  * that sells the お守り, so the offer follows them here as one row under the send buttons; a tap opens the same card.
  * `id`: this new post. The post written to is the one CreateForm noted for it.
  */
+// The pop-up card: the friends who wrote stand on it with their stamps. The owner's, from the third letter on.
+const CARD_FROM = 3
+function CardRow({ post, unlocked, big }: { post: Post; unlocked: boolean; big?: boolean }) {
+  const [open, setOpen] = useState(false)
+  const n = lettersStep(post.letters.length)
+  useEffect(() => { track('card_row_shown', { letters: n }) }, [post.id])
+  useEffect(() => {
+    if (!open) return
+    const was = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { document.body.style.overflow = was }
+  }, [open])
+  // The first ten who wrote stand on the card.
+  const friends = [...post.letters].sort((a, b) => a.id - b.id).map((l) => ({ name: l.from, sticker: l.sticker }))
+  return (
+    <>
+      {big ? (
+        <button type="button" className="card-hero" onClick={() => { setOpen(true); track('card_row_opened', { letters: n, big: '1' }) }}>
+          <img src="/popup/cover.webp" alt="" width={96} height={136} />
+          <span>
+            <b>みんなの年賀状が<br />ポップアップカードに</b>
+            <small>{post.letters.length}人の切手と名前が並びます</small>
+            <i>カードをひらく</i>
+          </span>
+        </button>
+      ) : (
+        <button type="button" className="song-row card-row" onClick={() => { setOpen(true); track('card_row_opened', { letters: n }) }}>
+          <img src="/popup/cover.webp" alt="" width={40} height={56} loading="lazy" />
+          <span><b>みんなの年賀状が、ポップアップカードになりました</b><small>書いてくれた友だちが切手と名前で並びます。画像で保存できます</small></span>
+          <i>ひらく</i>
+        </button>
+      )}
+      {open && createPortal(
+        <div className="card-full" role="dialog" aria-label="ポップアップカード">
+          <PopupCard
+            className="card-full-box"
+            data={{ title: post.name, owner: ownerName(post.name) ?? '', friends, count: post.letters.length, lines: [], sealed: !unlocked }}
+            onOpened={() => track('card_opened', { letters: n })}
+            onPicture={(step) => track('card_picture', { step, letters: n })}
+          />
+          <button type="button" className="card-full-x" aria-label="とじる" onClick={() => setOpen(false)}>×</button>
+        </div>,
+        document.body,
+      )}
+    </>
+  )
+}
+
 function CharmCarried({ id }: { id: string }) {
   const [to, setTo] = useState<Post | null>(null)
   const [open, setOpen] = useState(false)
@@ -1408,10 +1569,12 @@ function CharmCarried({ id }: { id: string }) {
   const owner = ownerName(to.name)
   if (!open) {
     return (
-      <button type="button" className="song-row" onClick={() => { setOpen(true); track('omamori_row_opened') }}>
+      // None of the first 60 writers shown this as a thin row under the in-app notice opened it: it now sits right under
+      // the send card, with the charm drawn large enough to be seen and a button that says what a tap does.
+      <button type="button" className="song-row charm-carried" onClick={() => { setOpen(true); track('omamori_row_opened') }}>
         <Charm kind={OMAMORI.kinds[0].id} className="row-charm" />
-        <span><b>{owner ? `${owner}さん` : '友だち'}への年賀状に、お守りを贈れます</b><small>さっき投函した年賀状にかかります　¥{to.omamori!.yen}</small></span>
-        <u aria-hidden="true">›</u>
+        <span><b>{owner ? `${owner}さん` : '友だち'}への年賀状に、お守りをつけませんか？</b><small>さっき投函した年賀状にかかって、元旦に一緒に届きます</small></span>
+        <i>見てみる</i>
       </button>
     )
   }
@@ -1419,7 +1582,7 @@ function CharmCarried({ id }: { id: string }) {
     <OmamoriGift
       postId={to.id} owner={owner} from={letter.from} sticker={letter.sticker} given={letter.omamori ?? null}
       sale={to.omamori ?? null} clientId={to.payClient} live={!!to.payLive} reload={load}
-      plaque={`${to.season}年 元旦`} hint={isUnlocked(to.season) ? '年賀状と一緒に開けられます' : '元旦まで封をしています'}
+      plaque={`${to.season}年 元旦`} hint={isUnlocked(to.season) ? '年賀状と一緒に開けられます' : '元旦まで封をしています'} unlocked={isUnlocked(to.season)}
     />
   )
 }
@@ -1459,7 +1622,7 @@ function ReplyPrompt({
     <OmamoriGift
       postId={post.id} owner={ownerName(post.name)} from={letter.from} sticker={letter.sticker} given={letter.omamori ?? null}
       sale={post.omamori ?? null} clientId={post.payClient} live={!!post.payLive} reload={reload}
-      plaque={`${post.season}年 元旦`} hint={unlocked ? '年賀状と一緒に開けられます' : '元旦まで封をしています'}
+      plaque={`${post.season}年 元旦`} hint={unlocked ? '年賀状と一緒に開けられます' : '元旦まで封をしています'} unlocked={unlocked}
     />
     <SongGift
       fold={charmSale && !letter.omamori}
@@ -2103,43 +2266,9 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
   const [busy, setBusy] = useState(false)
   const [again, setAgain] = useState(0)
   const [error, setError] = useState('')
-  // 記念切手: trying one on is free; the set is offered when the letter is posted with one on it.
-  const [pass, setPass] = useState(!!post.pass)
-  const [offer, setOffer] = useState(false)
-  const [paying, setPaying] = useState(false)
-  // 復元コード: takes a bought set to another browser. Shown once after paying, and from the 記念切手 block afterwards.
-  const [code, setCode] = useState(post.passCode ?? '')
-  const [thanks, setThanks] = useState(false)
-  const [codeOpen, setCodeOpen] = useState(false)
-  const [codeCopied, setCodeCopied] = useState(false)
-  const [restoring, setRestoring] = useState(false)
-  const [typedCode, setTypedCode] = useState('')
-  const [codeError, setCodeError] = useState('')
-  const onSale = !!post.pay || pass || isSpecialStamp(sticker)
-  // The ordinary stamp to go back to when the set is turned down.
-  const plain = useRef<string>(isSpecialStamp(sticker) ? STICKERS[0] : sticker)
-  if (!isSpecialStamp(sticker)) plain.current = sticker
-  // The owner's post in small, with this letter shining between two ordinary ones: what a 記念切手 does over there.
-  const wall = (
-    <div className="kinen-wall" aria-hidden="true">
-      {[plain.current, sticker, 'ume'].map((s, i) => (
-        <span key={i} className={`door filled c${i + 1}${i === 1 ? ' sp' : ''}`} data-sp={i === 1 ? foilOf(s) ?? undefined : undefined}>
-          <span className="door-leaf">
-            <span className="leaf-face leaf-front"><Hagaki from={i === 1 ? from.trim() || 'あなた' : 'ともだち'} sticker={s} /></span>
-          </span>
-        </span>
-      ))}
-    </div>
-  )
-  const special = isSpecialStamp(sticker)
-  useEffect(() => { if (special) track('stamp_wall_shown', { pass: pass ? 1 : 0 }) }, [special])
-  // A 記念切手 is chosen but not bought yet: the ways to pay load now, so they are there when the pay sheet opens.
-  useEffect(() => {
-    if (special && !pass && post.pay === 'paypal' && post.payClient) preparePay(post.payClient, !!post.payLive).catch(() => {})
-  }, [special, pass, post.pay, post.payClient, post.payLive])
   const [faceOpen, setFaceOpen] = useState(false)
   // The other stamps: open from the start when the letter already carries one of them.
-  const [moreStamps, setMoreStamps] = useState(() => !isSpecialStamp(sticker) && !TOP_STICKERS.includes(sticker))
+  const [moreStamps, setMoreStamps] = useState(() => !TOP_STICKERS.includes(sticker))
   // Which blank field stopped 投函: said beside it, since in-app browsers often hide the browser's own bubble.
   const [missing, setMissing] = useState<'body' | 'from' | null>(null)
   // The name asked for in a sheet of its own; null while the sheet is shut.
@@ -2183,11 +2312,6 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
       el?.focus({ preventScroll: true })
       return
     }
-    if (isSpecialStamp(sticker) && !pass) {
-      track('pass_offer_shown', { stamp: sticker })
-      setOffer(true)
-      return
-    }
     void send(sticker)
   }
   /** The name asked for after 投函 was pressed without one: fills 差出人 and posts the letter. */
@@ -2199,74 +2323,7 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
     setMissing(null)
     setAskName(null)
     track('letter_name_given')
-    if (isSpecialStamp(sticker) && !pass) {
-      track('pass_offer_shown', { stamp: sticker })
-      setOffer(true)
-      return
-    }
     void send(sticker, name)
-  }
-  /** 買って投函する: pay for the set, then post the letter as it is. */
-  async function buy() {
-    setPaying(true)
-    setError('')
-    track('pass_checkout_opened', { mode: post.pay ?? 'none' })
-    try {
-      const r = await api<{ code?: string }>(`/p/${post.id}/pass`, { body: { w: writerKey() } })
-      track('pass_paid', { mode: post.pay ?? 'none', stamp: sticker })
-      paid(r.code)
-    } catch (err) {
-      track('pass_failed', { code: err instanceof ApiError ? err.code : 'network' })
-      setError(errorText(err))
-      setOffer(false)
-    }
-    setPaying(false)
-  }
-  /** The set is theirs: show the 復元コード once, then post the letter. Without a code the letter goes at once. */
-  function paid(c?: string) {
-    setPass(true)
-    if (c) { setCode(c); setThanks(true) } else { setOffer(false); void send(sticker) }
-  }
-  function postPaid() {
-    setThanks(false)
-    setOffer(false)
-    void send(sticker)
-  }
-  async function copyCode(from: 'paid' | 'form') {
-    const ok = await copyText(code)
-    track('pass_code_copied', { from, ok: ok ? 1 : 0 })
-    setCodeCopied(ok)
-  }
-  /** 購入済みの方: the set bought in another browser comes here with its code, and the letter is posted. */
-  async function restore() {
-    if (!typedCode.trim()) return
-    setPaying(true)
-    setCodeError('')
-    try {
-      const r = await api<{ code?: string }>(`/p/${post.id}/pass/restore`, { body: { w: writerKey(), code: typedCode } })
-      track('pass_restored', { stamp: sticker })
-      setPass(true)
-      setCode(r.code ?? '')
-      setOffer(false)
-      void send(sticker)
-    } catch (err) {
-      track('pass_restore_failed', { code: err instanceof ApiError ? err.code : 'network' })
-      setCodeError(errorText(err))
-    }
-    setPaying(false)
-  }
-  const codeBox = (from: 'paid' | 'form') => (
-    <div className="kinen-code">
-      <code>{code}</code>
-      <button type="button" className="btn btn-gold btn-small" onClick={() => copyCode(from)}>{codeCopied ? 'コピーしました' : 'コピー'}</button>
-    </div>
-  )
-  /** ふつうの切手で投函する: the letter goes with the ordinary stamp chosen before. */
-  function decline() {
-    track('pass_declined', { stamp: sticker })
-    setOffer(false)
-    setSticker(plain.current)
-    void send(plain.current)
   }
   async function send(sticker: string, name: string = from) {
     setBusy(true)
@@ -2419,49 +2476,19 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
           <div className="field">
             <b>切手 <span className="hint">（絵柄にもなります）</span></b>
             <div className="sticker-grid" ref={stamps}>
-              {[...TOP_STICKERS, ...(moreStamps ? STICKERS.filter((s) => !TOP_STICKERS.includes(s)) : [])].map((s) => (
-                <button type="button" key={s} aria-pressed={sticker === s} onClick={() => setSticker(s)} aria-label={`スタンプ：${STICKER_ART[s]?.name ?? s}`}>
+              {[...TOP_STICKERS, ...(moreStamps ? [...SPECIAL_STAMPS.map((x) => x.id), ...STICKERS].filter((s) => !TOP_STICKERS.includes(s)) : [])].map((s) => (
+                <button
+                  type="button" key={s} data-foil={foilOf(s) ?? undefined} aria-pressed={sticker === s} aria-label={`スタンプ：${STICKER_ART[s]?.name ?? s}`}
+                  onClick={() => { if (isSpecialStamp(s) && sticker !== s) track('stamp_special_picked', { stamp: s }); setSticker(s) }}
+                >
                   <Sticker s={s} decorative />
                 </button>
               ))}
             </div>
             {!moreStamps && (
               <button type="button" className="btn-link stamps-more" onClick={() => { track('stamps_more_opened'); setMoreStamps(true) }}>
-                ほかの切手を見る（{STICKERS.length - TOP_STICKERS.length}）
+                ほかの切手を見る（{STICKERS.length + SPECIAL_STAMPS.length - TOP_STICKERS.length}）
               </button>
-            )}
-            {onSale && (
-              <div className="kinen">
-                <b>記念切手 {pass ? <span className="kinen-tag">購入済み</span> : <span className="kinen-tag">セット ¥{PASS.yen}</span>}</b>
-                <div className="kinen-grid">
-                  {SPECIAL_STAMPS.map((x) => (
-                    <button
-                      type="button" key={x.id} data-foil={x.foil} aria-pressed={sticker === x.id} aria-label={`記念切手：${x.name}`}
-                      onClick={() => { if (sticker !== x.id) track('stamp_special_picked', { stamp: x.id, pass: pass ? 1 : 0 }); setSticker(x.id) }}
-                    >
-                      <Sticker s={x.id} decorative />
-                    </button>
-                  ))}
-                </div>
-                {special && (
-                  <>
-                    <p className="kinen-note kinen-see">{ownerName(post.name) ?? 'ポスト'}のポストでは、こう見えます</p>
-                    {wall}
-                    <p className="hint kinen-you">まんなかが、あなたの年賀状です。</p>
-                  </>
-                )}
-                {!pass && !special && <p className="hint">金箔とオーロラの6枚。タップでお試し。</p>}
-                {pass && code && (codeOpen ? (
-                  <>
-                    {codeBox('form')}
-                    <p className="hint">復元コードです。ほかのアプリやスマホで記念切手を選んで投函し、「購入済みの方」に入れてください。</p>
-                  </>
-                ) : (
-                  <button type="button" className="btn-link kinen-link" onClick={() => { track('pass_code_opened'); setCodeCopied(false); setCodeOpen(true) }}>
-                    ほかのアプリやスマホでも使う
-                  </button>
-                ))}
-              </div>
             )}
           </div>
           <div className="field">
@@ -2528,55 +2555,6 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
     {help && (
       <Sheet title="質問・アイデア" onClose={() => setHelp(false)}>
         <Questions from="letter" />
-      </Sheet>
-    )}
-    {offer && (
-      <Sheet title={thanks ? 'ありがとうございます' : '記念切手セット'} onClose={() => { if (thanks) postPaid(); else if (!paying) { track('pass_offer_closed'); setOffer(false) } }}>
-        {thanks ? (
-          <div className="kinen-offer">
-            <p className="kinen-what">お支払いが完了しました。記念切手はこの冬ずっと使えます。</p>
-            {codeBox('paid')}
-            <p className="kinen-fine">復元コードです。ほかのアプリやスマホで記念切手を使うときに入れてください。あとから記念切手の欄でも見られます。</p>
-            <button type="button" className="btn btn-red" onClick={postPaid}>投函する</button>
-          </div>
-        ) : (
-        <div className="kinen-offer">
-          {/* What is bought, as it will look in the post: their own envelope in foil between two plain ones. */}
-          {wall}
-          <p className="kinen-note">{ownerName(post.name) ?? 'ポスト'}のポストで、あなたの1通がこう光ります</p>
-          <p className="kinen-price">¥{PASS.yen}<small>（税込）</small></p>
-          <p className="pay-once">{PAY_ONCE}</p>
-          <p className="kinen-what">金箔とオーロラの切手{SPECIAL_STAMPS.length}枚。この冬に書く年賀状すべてに使えます。</p>
-          {post.pay === 'test' && <p className="hint">テスト中：お金はかかりません。</p>}
-          {post.pay === 'paypal' && post.payClient ? (
-            <PassPay postId={post.id} clientId={post.payClient} live={!!post.payLive} yen={PASS.yen} stamp={sticker} onBusy={setPaying}
-              onPaid={paid} />
-          ) : (
-            <button type="button" className="btn btn-red" disabled={paying || !post.pay} onClick={buy}>
-              {paying ? 'お支払い中…' : '買って投函する'}
-            </button>
-          )}
-          <button type="button" className="btn btn-ghost" disabled={paying} onClick={decline}>ふつうの切手で投函する</button>
-          {restoring ? (
-            <>
-              <div className="kinen-restore">
-                <input
-                  value={typedCode} onChange={(e) => setTypedCode(e.target.value)} placeholder="復元コード（12文字）" aria-label="復元コード"
-                  autoCapitalize="characters" autoCorrect="off" autoComplete="off" spellCheck={false} maxLength={20}
-                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void restore() } }}
-                />
-                <button type="button" className="btn btn-gold btn-small" disabled={paying || !typedCode.trim()} onClick={restore}>使う</button>
-              </div>
-              {codeError && <p className="error">{codeError}</p>}
-            </>
-          ) : (
-            <button type="button" className="btn-link kinen-link" disabled={paying} onClick={() => { track('pass_restore_opened'); setRestoring(true) }}>
-              購入済みの方（復元コードを入れる）
-            </button>
-          )}
-          <p className="kinen-fine">18歳未満の方は、保護者の同意を得てからご購入ください。お支払い後の返品はできません。<a href="/tokushoho" target="_blank" rel="noopener">特定商取引法に基づく表記</a></p>
-        </div>
-        )}
       </Sheet>
     )}
     </>

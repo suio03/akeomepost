@@ -1410,6 +1410,13 @@ a.gift-entry { text-decoration: none; }
 @media (max-width: 360px) {
   .grp-pick { font-size: 0.72rem; }
 }
+/* Owner, nothing sent and nothing received: said on top of the post at every visit. */
+.notice.unsent { max-width: 520px; border: 3px solid var(--shu, #d2432d); }
+.notice.unsent p { color: var(--muted); font-size: 0.92rem; margin: 0 0 12px; }
+.notice.unsent .btn { width: 100%; }
+/* Group buttons on a sheet's paper (the reward sheet). */
+.sheet .grp-picks { margin-bottom: 0; }
+.sheet .grp-pick.done { background: #f1ede4; border-color: var(--line); color: var(--muted); }
 .notice.resend { border: 3px solid var(--shu, #d2432d); }
 .notice.resend p { color: var(--muted); font-size: 0.92rem; margin: 0 0 12px; text-align: left; }
 .notice.resend p b { color: var(--ink); }
@@ -1424,7 +1431,7 @@ a.gift-entry { text-decoration: none; }
 
 /* ---------- 記念切手: stamps on foil paper (gold leaf, aurora). The artwork keeps its colours; the paper and a passing glint are the foil. ---------- */
 [data-foil] { overflow: hidden; isolation: isolate; }
-:is(.wm-stamp-frame, .kinen-grid button, .kinen-stamp)[data-foil] { position: relative; }
+:is(.wm-stamp-frame, .kinen-grid button, .kinen-stamp, .sticker-grid button)[data-foil] { position: relative; }
 [data-foil] > img { position: relative; z-index: 1; }
 [data-foil='leaf'] { background: linear-gradient(135deg, #f9e7a6 0%, #e7b84b 28%, #fff3c4 46%, #d49a2a 64%, #f6d98a 82%, #c98f22 100%) !important; border-color: #b98a24 !important; }
 [data-foil='leaf'] > img { filter: drop-shadow(0 2px 2px rgba(90, 55, 0, 0.45)); }
@@ -1711,6 +1718,20 @@ a.gift-entry { text-decoration: none; }
 .charm-pick[data-on] { border-color: var(--shu); background: #fff3ec; }
 .charm-pick small { display: block; font-size: 0.62rem; font-weight: 700; line-height: 1.3; margin-top: 2px; white-space: nowrap; }
 .charm-pay-pic { width: 96px; margin: 0 auto; }
+/* Experiment charm_sheet: what the owner gets, drawn small above the ways to pay. */
+.charm-see { margin: 0; font-size: 0.85rem; font-weight: 700; color: var(--muted); }
+.charm-prev {
+  position: relative; overflow: hidden; border-radius: 16px; padding: 14px 16px; display: flex; align-items: center; gap: 16px; text-align: left; color: #fff;
+  background: radial-gradient(circle at 58px 50%, #3a55a0, #121c37 75%);
+}
+.charm-prev .charm-rays { left: 58px; top: 50%; width: 360px; height: 360px; margin: -180px; }
+.charm-prev .charm { position: relative; flex: none; width: 84px; transform: rotate(-3deg); filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.45)); }
+.charm-prev .charm-txt { margin: 0; min-width: 0; animation: none; }
+.charm-prev .charm-txt h3 { font-size: 1.2rem; line-height: 1.4; padding: 0; }
+.charm-cost { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 2px 10px; }
+.charm-cost b { font: 900 1.6rem/1.2 var(--display); color: var(--shu-2); }
+.charm-cost small { font: 700 0.75rem var(--body); color: var(--muted); margin-left: 2px; }
+.charm-cost span { font-size: 0.75rem; color: var(--muted); }
 
 /* The song offer folded to one row under the charm card. */
 .song-row {
@@ -1723,6 +1744,24 @@ a.gift-entry { text-decoration: none; }
 .song-row small { display: block; font-size: 0.76rem; color: var(--muted); }
 .song-row u { text-decoration: none; font-size: 1.3rem; color: var(--muted); }
 .song-row .row-charm { flex: none; width: 26px; }
+.song-row.card-row { border-color: var(--kin); padding: 10px 12px; margin: 0 auto 22px; }
+.song-row.card-row img { flex: none; width: 40px; height: 56px; object-fit: cover; border-radius: 4px; }
+.song-row.card-row i { font-size: 0.9rem; font-weight: 700; }
+.card-hero { display: flex; align-items: center; gap: 14px; width: 100%; max-width: 520px; margin: 4px auto 18px; padding: 12px 14px; text-align: left; background: var(--paper); color: var(--ink); border: 2px solid var(--kin); border-radius: 16px; font: inherit; cursor: pointer; }
+.card-hero img { flex: none; width: 96px; height: 136px; object-fit: cover; border-radius: 6px; box-shadow: 0 4px 10px rgba(60, 30, 0, 0.25); transform: rotate(-3deg); }
+.card-hero span { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.card-hero b { font-size: 1.05rem; line-height: 1.4; }
+.card-hero small { font-size: 0.8rem; color: var(--muted); }
+.card-hero i { justify-self: start; font-style: normal; font-weight: 700; font-size: 0.95rem; padding: 9px 18px; border-radius: 999px; background: var(--shu); color: #fffdf8; }
+.grp-sheet { margin: 0 0 14px; }
+.grp-sheet p { margin: 0 0 8px; font-weight: 700; font-size: 0.9rem; }
+.send-lean { margin-top: 18px; }
+.card-full { position: fixed; inset: 0; z-index: 70; background: #efe3cd; }
+.card-full-box { position: absolute !important; inset: 0; touch-action: none; }
+.card-full-x { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: 12px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgba(255, 253, 248, 0.92); color: #1f2433; font-size: 1.5rem; line-height: 1; box-shadow: 0 2px 8px rgba(80, 50, 10, 0.18); cursor: pointer; }
+.song-row.charm-carried { border-color: var(--kin); padding: 10px 12px; margin: 0 auto 22px; }
+.song-row.charm-carried .row-charm { width: 44px; }
+.song-row.charm-carried i { flex: none; padding: 7px 12px; border-radius: 999px; background: var(--kin); color: #3a2a08; font: 900 0.8rem var(--body); white-space: nowrap; }
 
 /* Owner, before New Year: what hangs on a sealed letter. */
 .charm-tip { display: flex; gap: 14px; align-items: center; text-align: left; }
