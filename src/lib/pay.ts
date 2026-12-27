@@ -54,6 +54,18 @@ export function issueOf(err: any): string {
 }
 
 /**
+ * What PayPal said about a wallet payment it didn't confirm: its error name and message, and the debug id its support
+ * asks for. A message can quote what was sent (the billing address, the token), so it is cut before any quoted value,
+ * and digits and non-ASCII text are dropped.
+ */
+function noteError(info: PayInfo, err: any) {
+  info.reason = issueOf(err)
+  const said = String(err?.message ?? '').split(/got invalid value|[{\[]/i)[0].replace(/[^\x20-\x7e]+/g, '').replace(/\d+/g, '#').trim()
+  info.error = [err?.errorName, said].filter(Boolean).join(': ').slice(0, 120)
+  if (err?.paypalDebugId) info.debug = String(err.paypalDebugId).slice(0, 40)
+}
+
+/**
  * The server's word on an order that exists. If it can't be reached the money may have moved, so it is asked a few
  * times before giving up; asking again later is safe, and so is paying again (a browser that has the set is not charged).
  */
@@ -68,8 +80,8 @@ async function settle(finish: Finish, order: string): Promise<PayResult> {
   }
 }
 
-/** Where a payment stopped, for the pass_failed event. */
-export type PayInfo = { stage?: 'sheet' | 'fields' | 'order' | 'confirm' | 'capture'; reason?: string }
+/** Where a payment stopped, for the _failed events. `network`: the card's brand in Apple Pay (Visa, JCB…). */
+export type PayInfo = { stage?: 'sheet' | 'fields' | 'order' | 'confirm' | 'capture'; reason?: string; error?: string; debug?: string; network?: string }
 
 export type WalletKind = 'applepay' | 'googlepay'
 /**
@@ -150,7 +162,7 @@ async function payWithGoogle(w: Wallet, yen: number, create: Create, finish: Fin
   } catch (err) {
     // A decline, or a lost response on an order PayPal did approve: the server asks PayPal which.
     console.warn('[pay] google pay confirm failed', err)
-    info.reason = issueOf(err)
+    noteError(info, err)
   }
   return settle(finish, order)
 }
@@ -165,6 +177,8 @@ function payWithApple(ap: Wallet, yen: number, label: string, create: Create, fi
     currencyCode: 'JPY',
     merchantCapabilities: c.merchantCapabilities,
     supportedNetworks: c.supportedNetworks,
+    // PayPal's confirmOrder refuses a payment without a billing contact, and Apple gives one only when asked.
+    requiredBillingContactFields: ['postalAddress'],
     total: { label, amount: String(yen), type: 'final' },
   })
   return new Promise<PayResult>((resolve) => {
@@ -188,6 +202,7 @@ function payWithApple(ap: Wallet, yen: number, label: string, create: Create, fi
     session.onpaymentauthorized = async (e: any) => {
       authorized = true
       info.stage = 'order'
+      info.network = String(e.payment.token?.paymentMethod?.network ?? '').slice(0, 20)
       let result: PayResult = 'failed'
       const order = await create().catch(() => null)
       if (order === 'pass') result = 'paid'
@@ -199,7 +214,7 @@ function payWithApple(ap: Wallet, yen: number, label: string, create: Create, fi
         } catch (err) {
           // A decline, or a lost response on an order PayPal did approve: the server asks PayPal which.
           console.warn('[pay] apple pay confirm failed', err)
-          info.reason = issueOf(err)
+          noteError(info, err)
         }
         result = await settle(finish, order)
       }

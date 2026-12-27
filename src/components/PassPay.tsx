@@ -98,10 +98,15 @@ export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, it
       }
       return
     }
-    track(`${item}_failed`, { method, code: result, stage: info.stage ?? '', reason: info.reason ?? '' })
-    setSaid(info.reason === 'pay_limit' ? 'お支払いの回数が多すぎます。また明日お試しください。' : (SAID[result] ?? SAID.failed!))
-    // A wallet that didn't go through: the card form is the other way, so it is opened.
+    track(`${item}_failed`, {
+      method, code: result, stage: info.stage ?? '', reason: info.reason ?? '',
+      ...(info.error ? { error: info.error } : {}), ...(info.debug ? { debug: info.debug } : {}), ...(info.network ? { network: info.network } : {}),
+    })
+    const toCard = (method === 'applepay' || method === 'googlepay') && !!ready?.card && info.reason !== 'pay_limit'
+    setSaid(info.reason === 'pay_limit' ? 'お支払いの回数が多すぎます。また明日お試しください。' : (toCard && result === 'declined' ? `${method === 'applepay' ? 'Apple Pay' : 'Google Pay'}ではお支払いができませんでした。カード番号を入力してお支払いいただけます。` : (SAID[result] ?? SAID.failed!)))
+    // A wallet that didn't go through: the card form is the other way, so it is opened and brought into view.
     if (method !== 'card' && ready?.card) setCardOpen(true)
+    if (toCard) setTimeout(() => boxes.number.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 100)
   }
 
   useEffect(() => {
