@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
-import { expArm, savePictures, track } from '../lib/client'
+import { useEffect, useRef, useState } from 'react'
+import { expArm, externalUrl, savePictures, track, writerKey } from '../lib/client'
 import { OMAMORI, OMAMORI_NOTE, PAY_ONCE, omamoriCode, omamoriGrade, omamoriKind, type OmamoriGrade, type OmamoriKind } from '../lib/shared'
 import { makeCharmPic } from '../lib/sharePic'
 import { Hagaki } from './Hagaki'
-import { PassPay, usePrepay } from './PassPay'
+import { PassPay, usePrepay, visitorId } from './PassPay'
 import { Sheet } from './Share'
 
 /** One お守り: the picture with its kind written on the empty label. Sized by its width. `kind` may carry a grade (`kenko.kin`). */
@@ -49,7 +49,16 @@ export function OmamoriGift({ postId, owner, from, sticker, given, sale, clientI
   const [sheet, setSheet] = useState(false)
   const [paying, setPaying] = useState(false)
   const [done, setDone] = useState<string | null>(given)
-  useEffect(() => { if (given) setDone(given) }, [given])
+  useEffect(() => { if (given) { setDone(given); setSheet(false) } }, [given])
+  // Paid in the phone's browser (PassPay's `out`): coming back to this page with the sheet open asks the server again.
+  const again = useRef(reload)
+  again.current = reload
+  useEffect(() => {
+    if (!sheet) return
+    const back = () => { if (document.visibilityState === 'visible') again.current() }
+    document.addEventListener('visibilitychange', back)
+    return () => document.removeEventListener('visibilitychange', back)
+  }, [sheet])
   const offer = !done && !!sale && !!clientId
   const prepay = usePrepay(clientId, live)
   useEffect(() => {
@@ -65,6 +74,12 @@ export function OmamoriGift({ postId, owner, from, sticker, given, sale, clientI
   const yen = yenOf(grade)
   const order: Record<string, string> = { charm: kind, grade, ...(trial ? { price: 'trial' } : {}) }
   const who = owner ? `${owner}さん` : 'ポストの持ち主'
+  /** /p/<id>/gift for the phone's browser: the writer's key and the choice go in the fragment, which is not sent to the server. */
+  const outUrl = () => {
+    const v = visitorId()
+    const q = new URLSearchParams({ w: writerKey(), c: kind, g: grade, ...(trial ? { t: '1' } : {}), ...(v ? { v } : {}) })
+    return externalUrl(`${window.location.origin}/p/${postId}/gift#${q}`)
+  }
   /** The charm as it is written on a letter: what was given, or what is chosen now. */
   const code = done ?? omamoriCode(kind, grade)
   const k = omamoriKind(code)!
@@ -164,7 +179,7 @@ export function OmamoriGift({ postId, owner, from, sticker, given, sale, clientI
               </>
             )}
             <PassPay
-              item="omamori" postId={postId} clientId={clientId!} live={live} yen={yen} order={order} onBusy={setPaying}
+              item="omamori" postId={postId} clientId={clientId!} live={live} yen={yen} order={order} onBusy={setPaying} out={outUrl()}
               label={`¥${yen.toLocaleString()}を支払って贈る`}
               onPaid={() => { setSheet(false); setDone(code); reload() }}
             />

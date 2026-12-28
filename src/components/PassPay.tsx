@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ApiError, api, track, writerKey } from '../lib/client'
+import { ApiError, api, inAppBrowser, track, writerKey } from '../lib/client'
 import { mountCard, mountPayPal, payWithWallet, preparePay, type CardForm, type PayInfo, type PayReady, type PayResult } from '../lib/pay'
 
 type Method = 'applepay' | 'googlepay' | 'card' | 'paypal'
 
 /** The analytics tracker's id of this browser (Recount's rc_vid), sent with a payment so that it joins this visit. */
-function visitorId() {
+export function visitorId() {
   try {
     const v = (window.plausible as { visitorId?: unknown } | undefined)?.visitorId ?? window.localStorage.getItem('rc_vid')
     return typeof v === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(v) ? v : undefined
@@ -41,10 +41,14 @@ export function usePrepay(clientId: string | undefined, live: boolean) {
  * `onPaid` runs once the server has given the set; `onBusy` follows a payment in progress, so the sheet stays open.
  * It also sells お守り (`item` 'omamori', `order` names the charm) and 歌の贈りもの (`item` 'song'): the order then goes to /song/order with `order` (the style and name), the
  * events are named song_…, and `label` is the card button's text.
+ * `out`: this sale's page for the phone's own browser. In LINE's browser on Android no wallet can open (76 of the 78 Android
+ * visitors who opened a pay sheet in three days were there, none tried to pay), so a button leads there, where Google Pay works.
+ * `as`: the writer and the tracker's visitor that page was opened for, in place of this browser's own.
  */
-export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, item = 'pass', order, label }: {
+export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, item = 'pass', order, label, out, as }: {
   postId: string; clientId: string; live: boolean; yen: number; stamp?: string; onPaid: (code?: string) => void; onBusy: (busy: boolean) => void
   item?: 'pass' | 'song' | 'omamori' | 'special' | 'gacha'; order?: Record<string, string>; label?: string
+  out?: string; as?: { w: string; v?: string }
 }) {
   const [ready, setReady] = useState<PayReady | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'none'>('loading')
@@ -68,18 +72,28 @@ export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, it
   const wallet = ready?.wallet ?? null
   const lead = !!wallet?.lead
 
+  const who = useRef(as)
+  who.current = as
+  // The way out to the phone's browser: LINE on Android, once it is known that no wallet opens here.
+  const [outside, setOutside] = useState(false)
+  useEffect(() => {
+    if (!out || state !== 'ready' || wallet) return
+    if (!/Android/i.test(navigator.userAgent) || inAppBrowser() !== 'line') return
+    setOutside(true)
+    track(`${item}_out_shown`)
+  }, [out, state, wallet])
   // The latest choices, read when the order is made.
   const extra = useRef(order)
   extra.current = order
   const create = (kind: Method) => async () => {
-    const r = await api<{ order?: string; pass?: boolean }>(`/p/${postId}/${item}/order`, { body: { ...extra.current, w: writerKey(), kind } })
+    const r = await api<{ order?: string; pass?: boolean }>(`/p/${postId}/${item}/order`, { body: { ...extra.current, w: who.current?.w ?? writerKey(), kind } })
     return r.pass ? 'pass' : (r.order ?? '')
   }
   // The 復元コード that comes with the set, for onPaid.
   const code = useRef<string | undefined>(undefined)
   // The tracker's visitor id goes with the call, so the payment is counted under this visit (the cookie alone did not arrive once).
   const finish = async (order: string) => {
-    const r = await api<{ status: string; code?: string }>(`/p/${postId}/${item}/finish`, { body: { ...extra.current, w: writerKey(), order, v: visitorId() } })
+    const r = await api<{ status: string; code?: string }>(`/p/${postId}/${item}/finish`, { body: { ...extra.current, w: who.current?.w ?? writerKey(), order, v: who.current?.v ?? visitorId() } })
     if (r.code) code.current = r.code
     return r.status === 'paid'
   }
@@ -225,6 +239,13 @@ export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, it
   return (
     <div className="pay" aria-busy={state === 'loading' || !!busy}>
       {state === 'loading' && <p className="hint">お支払い方法を読み込み中…</p>}
+      {outside && out && (
+        <>
+          <a className="btn pay-out" href={out} onClick={() => track(`${item}_out_tapped`)}>Google Payで支払う</a>
+          <p className="pay-out-note">Chromeなどのブラウザが開きます。カード番号の入力はいりません。</p>
+          <p className="pay-or">または</p>
+        </>
+      )}
       {lead
         ? [walletButton, <p key="or" className="pay-or">または</p>, paypal, note, card]
         : [card, paypal, note, walletButton]}

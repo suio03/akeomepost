@@ -21,6 +21,7 @@ import { Route as TokushohoRouteImport } from './routes/tokushoho'
 import { Route as LabCardRouteImport } from './routes/lab.card'
 import { Route as PIdRouteImport } from './routes/p.$id'
 import { Route as PIdAlbumRouteImport } from './routes/p_.$id.album'
+import { Route as PIdGiftRouteImport } from './routes/p_.$id.gift'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -82,6 +83,11 @@ const PIdAlbumRoute = PIdAlbumRouteImport.update({
   path: '/p/$id/album',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PIdGiftRoute = PIdGiftRouteImport.update({
+  id: '/p_/$id/gift',
+  path: '/p/$id/gift',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -96,6 +102,7 @@ export interface FileRoutesByFullPath {
   '/lab/card': typeof LabCardRoute
   '/p/$id': typeof PIdRoute
   '/p/$id/album': typeof PIdAlbumRoute
+  '/p/$id/gift': typeof PIdGiftRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -110,6 +117,7 @@ export interface FileRoutesByTo {
   '/lab/card': typeof LabCardRoute
   '/p/$id': typeof PIdRoute
   '/p/$id/album': typeof PIdAlbumRoute
+  '/p/$id/gift': typeof PIdGiftRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -125,6 +133,7 @@ export interface FileRoutesById {
   '/lab/card': typeof LabCardRoute
   '/p/$id': typeof PIdRoute
   '/p_/$id/album': typeof PIdAlbumRoute
+  '/p_/$id/gift': typeof PIdGiftRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -141,6 +150,7 @@ export interface FileRouteTypes {
     | '/lab/card'
     | '/p/$id'
     | '/p/$id/album'
+    | '/p/$id/gift'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -155,6 +165,7 @@ export interface FileRouteTypes {
     | '/lab/card'
     | '/p/$id'
     | '/p/$id/album'
+    | '/p/$id/gift'
   id:
     | '__root__'
     | '/'
@@ -169,6 +180,7 @@ export interface FileRouteTypes {
     | '/lab/card'
     | '/p/$id'
     | '/p_/$id/album'
+    | '/p_/$id/gift'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -184,6 +196,7 @@ export interface RootRouteChildren {
   LabCardRoute: typeof LabCardRoute
   PIdRoute: typeof PIdRoute
   PIdAlbumRoute: typeof PIdAlbumRoute
+  PIdGiftRoute: typeof PIdGiftRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -272,6 +285,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PIdAlbumRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/p_/$id/gift': {
+      id: '/p_/$id/gift'
+      path: '/p/$id/gift'
+      fullPath: '/p/$id/gift'
+      preLoaderRoute: typeof PIdGiftRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -288,6 +308,7 @@ const rootRouteChildren: RootRouteChildren = {
   LabCardRoute: LabCardRoute,
   PIdRoute: PIdRoute,
   PIdAlbumRoute: PIdAlbumRoute,
+  PIdGiftRoute: PIdGiftRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
