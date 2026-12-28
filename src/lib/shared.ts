@@ -111,6 +111,14 @@ export const OMAMORI = {
  * 特別版カード: the owner pays once for the post. Now: a gold mark on the card and the choice of who stands on it.
  * From New Year's Day: one song made from the letters the owner picks (`pickMin` to `pickMax`), and words from them on the card.
  */
+/**
+ * 早めに読む: the owner pays to open letters before New Year. One letter, or every letter of the post (those that arrive
+ * later too). A letter already bought takes its price off the whole post, down to `floor`.
+ */
+export const EARLY = { one: 300, all: 980, floor: 300 }
+/** The price of the whole post for an owner who bought `singles` letters one by one. */
+export const earlyAllYen = (singles: number) => Math.max(EARLY.floor, EARLY.all - EARLY.one * singles)
+
 export const SPECIAL = {
   yen: 1500,
   /** Friends standing on the card. */

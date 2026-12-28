@@ -113,8 +113,8 @@ export function OmamoriGift({ postId, owner, from, sticker, given, sale, clientI
   return (
     <div className="notice charm-gift" ref={prepay}>
       <h2>年賀状と一緒に、お守りを贈りませんか？</h2>
-      <p className="charm-sub">あなたの年賀状に、お守りがかかります。</p>
-      <p className="charm-cap">{who}には、こう見えます</p>
+      <p className="charm-sub">贈ると、あなたの年賀状にお守りがかかります。</p>
+      <p className="charm-cap"><b className="charm-mihon">見本</b>贈ると、{who}にはこう見えます</p>
       {scene}
       <div className="charm-picks" role="radiogroup" aria-label="お守りの種類">
         {OMAMORI.kinds.map((o) => (
@@ -151,6 +151,7 @@ export function OmamoriGift({ postId, owner, from, sticker, given, sale, clientI
         このお守りを贈る　¥{yen.toLocaleString()}
       </button>
       <p className="charm-fine pay-once">{PAY_ONCE}</p>
+      <p className="charm-fine">贈らなくても、年賀状はそのまま届きます。</p>
       <p className="charm-fine">税込。{OMAMORI_NOTE}</p>
       {sheet && (
         <Sheet title={arm !== 'control' && owner ? `${who}へのお守り` : 'お守りを贈る'} onClose={() => { if (!paying) { setSheet(false); track('omamori_pay_closed', { arm }) } }}>

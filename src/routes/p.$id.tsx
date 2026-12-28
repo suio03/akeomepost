@@ -18,6 +18,7 @@ import {
 import { SongGift, SongPlayer, type GivenSong, type MySong } from '../components/SongGift'
 import { Charm, CharmReveal, OmamoriGift } from '../components/Omamori'
 import { PassPay } from '../components/PassPay'
+import { EarlyCard, EarlySheet, earlyArm, type EarlyPick, type EarlyState } from '../components/Early'
 import { PopupCard } from '../components/PopupCard'
 import { CardStill } from '../components/CardStill'
 import { SpecialDemo } from '../components/SpecialDemo'
@@ -44,6 +45,8 @@ type Letter = {
   hasSong?: boolean; song?: GivenSong | null
   /** お守り: the kind of charm the writer hung on this letter (everyone sees it). */
   omamori?: string | null
+  /** For the owner of a sealed letter: its length in characters, and whether it may be opened before New Year (早めに読む). */
+  len?: number; early?: boolean
 }
 type MyLetter = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; opened: boolean; replyPost: string | null; image: string | null; song?: MySong | null; omamori?: string | null }
 type Post = {
@@ -66,6 +69,8 @@ type Post = {
   omamori?: { yen: number } | null
   /** 特別版カード, for the owner: on sale or bought. `stand`: the letters chosen to stand on the card. */
   gacha?: GachaState
+  /** 早めに読む, for the owner before New Year: see EarlyState. */
+  early?: EarlyState | null
   special?: { yen: number; paid: boolean; stand: number[] | null; made?: Made | null } | null
 }
 type Opened = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; image: string | null; song?: GivenSong | null; omamori?: string | null }
@@ -85,7 +90,20 @@ type Modal =
   | { kind: 'qa' }
   | { kind: 'reward'; id: string }
   | { kind: 'send'; n: 1 | 2 }
+  /** 早めに読む: the payment for one letter (its id) or the whole post. */
+  | { kind: 'early'; pick: EarlyPick }
   | null
+
+/** The arm of early_read in this browser; the exposure is sent once a post in a visit. */
+const earlySeen = new Set<string>()
+function earlyArmOf(id: string) {
+  const arm = earlyArm()
+  if (!earlySeen.has(id)) {
+    earlySeen.add(id)
+    track('experiment_exposure', { experiment: 'early_read', arm })
+  }
+  return arm
+}
 
 /** Per post, whether the capsule machine stands on top in this visit (see gachaFirst). */
 const gachaTop = new Map<string, boolean>()
@@ -214,8 +232,12 @@ function PostPage() {
     }
   }, [id, peek, flash])
 
+  const earlyAsked = useRef<EarlyPick | null>(null)
   useEffect(() => {
     // Owner link: /p/<id>#k=<key> saves the key in this browser, then drops it from the address bar.
+    // From LINE's browser on Android (EarlySheet's way out): the payment for 早めに読む opens here once the post is loaded.
+    const e = window.location.hash.match(/early=(all|\d{1,12})/)
+    if (e) earlyAsked.current = e[1] === 'all' ? 'all' : Number(e[1])
     const m = window.location.hash.match(/k=([a-z0-9]{16,48})/)
     if (m) {
       rememberOwned(id, m[1], '')
@@ -224,6 +246,16 @@ function PostPage() {
     setGiftKey(window.location.hash.match(/g=([a-z0-9]{16,48})/)?.[1] ?? null)
     load()
   }, [id, load])
+
+  useEffect(() => {
+    const pick = earlyAsked.current
+    if (!post || pick === null) return
+    earlyAsked.current = null
+    if (!post.isOwner || !post.early?.sale) return
+    if (pick !== 'all' && !post.letters.some((l) => l.id === pick && !l.opened && !l.early)) return
+    track('early_out_opened')
+    setModal({ kind: 'early', pick })
+  }, [post])
 
   // The sender of a gift arrives from /send with nothing written yet: the letter form opens by itself, once.
   const sending = !!post?.gift?.waiting && post.gift.mine
@@ -358,9 +390,11 @@ function PostPage() {
   // A friend who wrote but hasn't told the owner about a post of their own: the bar asks them to make one.
   const needsOwn = !post.isOwner && !!post.myLetter && !post.myLetter.replyPost && !(search.from && search.from !== post.id && ownerKey(search.from))
 
-  async function openLetter(l: Letter) {
+  // `paid`: just paid to read this letter early; the page's data does not say so yet.
+  async function openLetter(l: Letter, paid?: boolean) {
     if (!post) return
-    if (!unlocked) {
+    if (!unlocked && !l.early && !paid) {
+      if (earlyOn && post.early?.sale && !l.opened) return pickEarly(l.id, 'box')
       if (omamoriKind(l.omamori)) {
         track('omamori_tapped', { charm: l.omamori! })
         return setModal({ kind: 'charm', from: l.from, charm: l.omamori! })
@@ -386,7 +420,7 @@ function PostPage() {
         api<{ letter: Opened }>(`/p/${post.id}/open`, { body: { k: ownerKey(post.id), letter: l.id } }),
         sleep(reducedMotion() ? 0 : SWING_MS),
       ])
-      track('letter_opened')
+      track('letter_opened', unlocked ? {} : { early: '1' })
       // Opened on this screen at once, whether or not the reload gets through.
       setPost((p) => p && { ...p, letters: p.letters.map((x) => (x.id === l.id ? { ...x, ...r.letter, opened: true } : x)) })
       setModal({ kind: 'open', letter: r.letter, charm: !!omamoriKind(r.letter.omamori) })
@@ -422,7 +456,17 @@ function PostPage() {
   const empties = Array.from({ length: slots - count })
   // On a phone, an owner with letters comes back for the card and the letters: those come first, and sending moves
   // under them (the bar at the foot of the screen sends too).
-  const lean = post.isOwner && !unlocked && narrow && count >= CARD_FROM
+  // 早めに読む (experiment early_read): half of the owners with a sealed letter get the offer; whoever bought keeps it.
+  const earlySealed = post.isOwner && !unlocked && !!post.early && post.letters.some((l) => !l.opened)
+  const earlyBought = !!post.early?.hasAll || (post.early?.singles ?? 0) > 0
+  const earlyOn = earlySealed && (earlyBought || (!!post.early?.sale && earlyArmOf(post.id) === 'early'))
+  // In that half the owner has one thing to buy: the 特別版カード is not offered (a bought one stays), and the card row goes with it.
+  const cardOff = earlyOn && !post.special?.paid
+  const lean = post.isOwner && !unlocked && narrow && count >= CARD_FROM && !cardOff
+  function pickEarly(pick: EarlyPick, from: string) {
+    track(pick === 'all' ? 'early_all_tapped' : 'early_letter_tapped', { from })
+    setModal({ kind: 'early', pick })
+  }
   // An owner who has turns sees the capsule machine first; without turns it stays below the send card. Where it stands
   // is decided once a visit: moving it when the last turn is used would close the machine before the capsule is opened.
   const gachaMine = post.isOwner ? post.gacha?.mine : null
@@ -454,6 +498,17 @@ function PostPage() {
 
   const letterModals = (
     <>
+      {modal?.kind === 'early' && post.early?.sale && (
+        <EarlySheet
+          post={post} pick={modal.pick} onClose={() => setModal(null)}
+          onPaid={(pick) => {
+            setModal(null)
+            const l = pick === 'all' ? null : post.letters.find((x) => x.id === pick)
+            if (l) openLetter(l, true)
+            else { flash('ぜんぶ開けられるようになりました。タップして開けよう。'); load() }
+          }}
+        />
+      )}
       {modal?.kind === 'send' && <SendStep post={post} n={modal.n} igFirst={igFirst} pic={pic} onStory={() => setModal({ kind: 'story', from: 'send_step' })} onClose={() => setModal(null)} />}
       {modal?.kind === 'write' && (
         <WriteModal
@@ -632,6 +687,13 @@ function PostPage() {
           />
         )}
 
+        {earlyOn && (
+          <EarlyCard
+            post={post} opening={opening} onPick={pickEarly}
+            onRead={(lid) => { const l = post.letters.find((x) => x.id === lid); if (l) openLetter(l) }}
+          />
+        )}
+
         {gachaFirst && gachaRow}
 
         {lean && <CardRow post={post} unlocked={unlocked} big reload={load} />}
@@ -660,7 +722,7 @@ function PostPage() {
           </div>
         )}
 
-        {post.isOwner && count >= CARD_FROM && !lean && <CardRow post={post} unlocked={unlocked} reload={load} />}
+        {post.isOwner && count >= CARD_FROM && !lean && !cardOff && <CardRow post={post} unlocked={unlocked} reload={load} />}
 
         {!gachaFirst && gachaRow}
 
@@ -696,7 +758,7 @@ function PostPage() {
             post.isOwner
               ? unlocked
                 ? unopened.length ? 'タップして開封' : 'ぜんぶ開けました'
-                : '元旦まで封をしています'
+                : post.letters.some((l) => l.early && !l.opened) ? 'タップして開封' : '元旦まで封をしています'
               : canWrite
                 ? '空いているところに投函'
                 : 'あなたの年賀状は金色の枠'
@@ -709,7 +771,7 @@ function PostPage() {
               paint={PAINT[i % 6]}
               isOwner={post.isOwner}
               fresh={!!news?.ids.includes(l.id)}
-              ready={post.isOwner && unlocked && !l.opened}
+              ready={post.isOwner && !l.opened && (unlocked || !!l.early)}
               opening={opening === l.id}
               onClick={() => clickLetter(l)}
             />
@@ -852,7 +914,8 @@ function PostPage() {
           post={post}
           letter={modal.letter}
           charmFirst={!!modal.charm}
-          next={unopened.find((l) => l.id !== modal.letter.id) ?? null}
+          // Before New Year: a letter that may be opened, then (where 早めに読む is sold) a sealed one, which leads to the payment.
+          next={(unlocked ? unopened : [...unopened.filter((l) => l.early), ...(post.early?.sale ? unopened.filter((l) => !l.early) : [])]).find((l) => l.id !== modal.letter.id) ?? null}
           reply={post.letters.find((l) => l.id === modal.letter.id) ?? null}
           onNext={(l) => { setModal(null); openLetter(l) }}
           onClose={() => { setModal(null); load() }}
@@ -1953,7 +2016,7 @@ function ReplyPrompt({
   const unlocked = isUnlocked(post.season)
   const sealed = unlocked
     ? 'ポストの持ち主がすぐに開けられます。開封されるまでは書き直せます。'
-    : `${post.season}年1月1日0時にポストの持ち主が開けます。元旦までは何度でも書き直せます。`
+    : `${post.season}年1月1日0時にポストの持ち主が開けます（持ち主がえらべば、それより早く開けることもあります）。開けられるまでは何度でも書き直せます。`
   const charmSale = !!post.omamori && !!post.payClient
   const songGift = (
     <>
@@ -2764,7 +2827,7 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
         <div className="wm-body">
           <p className="wm-rule">
             {LOCK}
-            {isUnlocked(post.season) ? 'すぐに届きます' : '元旦まで封をして届きます'}・読めるのは{who}とあなただけ
+            {isUnlocked(post.season) ? 'すぐに届きます' : '封をして届き、元旦に開きます（持ち主は早めに開けることもできます）'}・読めるのは{who}とあなただけ
           </p>
           <div className="wm-card" data-sp={foilOf(sticker) ?? undefined}>
             <div className="wm-card-top">
@@ -3124,7 +3187,7 @@ function OpenModal({
       <div className="modal-actions" style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 12, flexWrap: 'wrap' }}>
         {next ? (
           <button className="btn btn-red btn-small" onClick={() => onNext(next)}>
-            次の1通を開ける
+            {post.early && next.early === false ? '次の1通も読む' : '次の1通を開ける'}
           </button>
         ) : (
           <button className="btn btn-red btn-small" onClick={onClose}>

@@ -1,5 +1,5 @@
 import { waitUntil } from 'cloudflare:workers'
-import {
+import { EARLY, earlyAllYen,
   IDLE_DAYS, LIMITS, OMAMORI, PASS, SONG, SPECIAL, clean, GACHA, cardLines, cleanBody, hasContactOrLink, isKanji, isDesign, isGreet, isReportReason, isSticker, isTheme, isTone, isUnlocked, omamoriKind, omamoriCode, omamoriGradeById, songStyle, themeNeeds, seasonEnd, seasonFor, unlockAt,
 } from '../lib/shared'
 import { sniff, stripMetadata } from './image'
@@ -248,6 +248,12 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   const songSale = false as boolean
   /** お守り is sold here: payments are on. */
   const charmSale = payMode === 'paypal'
+  /** 早めに読む: what the owner bought. `all`: every letter of the post; `ids`: letters bought one by one. */
+  const earlyOf = async () => {
+    const r = await env.DB.prepare('SELECT letter_id FROM early WHERE post_id = ?').bind(id).all<{ letter_id: number }>()
+    const ids = r.results.map((x) => x.letter_id)
+    return { all: ids.includes(0), ids: ids.filter((x) => x > 0) }
+  }
   /** 特別版カード: what this post's owner has bought, or started to. */
   const specialRow = () => specialOf(env, id)
   /** The owner's name, as a song sings it. */
@@ -282,6 +288,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     const special = isOwner ? await specialRow() : null
     const shelf = await shelfOf(env, id)
     const turns = isOwner ? await gachaOf(env, id) : null
+    const early = isOwner ? await earlyOf() : null
     // 歌の贈りもの: the songs of this post's letters, by letter.
     const songs = new Map(
       (isOwner || mine ? (await env.DB.prepare('SELECT * FROM songs WHERE post_id = ?').bind(id).all<SongRow>()).results : []).map((r) => [r.letter_id, r]),
@@ -329,6 +336,10 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       gacha: { shelf, mine: isOwner ? { ...ownerGacha(turns, list.length, shelf), sale: charmSale } : null },
       // お守り: on sale here (its price), or null.
       omamori: charmSale ? { yen: OMAMORI.yen } : null,
+      // 早めに読む, for the owner before New Year: the prices where it is sold, and what was bought.
+      early: early && !unlocked && ((charmSale && !post.gift_hash) || early.all || early.ids.length)
+        ? { sale: charmSale && !post.gift_hash && !early.all, one: EARLY.one, all: earlyAllYen(early.ids.length), hasAll: early.all, singles: early.ids.length }
+        : null,
       gift: post.gift_writer ? { waiting: !!post.gift_hash, mine: writerHash === post.gift_writer } : null,
       letters: list.map((l) => ({
         id: l.id,
@@ -336,6 +347,9 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
         sticker: l.sticker,
         mine: l === mine,
         opened: !!l.opened_at,
+        // For the owner of a sealed letter: how long it is, and whether it may be opened now (早めに読む).
+        len: isOwner && !l.opened_at ? [...l.body].length : undefined,
+        early: !!early && !l.opened_at && !unlocked && (early.all || early.ids.includes(l.id)),
         body: isOwner && l.opened_at ? l.body : null,
         // The picture side stays a surprise like the words: the owner gets it once the letter is opened.
         greet: (isOwner && l.opened_at) || l === mine ? l.greet : null,
@@ -610,6 +624,65 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     if (!got) return fail('no_turns')
     const shelf = await shelfOf(env, id)
     return json({ got, shelf, mine: { ...ownerGacha(await gachaOf(env, id), n, shelf), sale: charmSale } })
+  }
+
+  // POST /api/p/:id/early/order — the owner starts paying to read before New Year: one letter (`letter`: its id) or all ('all').
+  if (rest === '/early/order' && req.method === 'POST') {
+    if (!isOwner) return fail('forbidden', 403)
+    if (!charmSale || unlocked || post.gift_hash) return fail('not_found', 404)
+    const have = await earlyOf()
+    if (have.all) return fail('early_have', 409)
+    const all = body.letter === 'all'
+    const lid = all ? 0 : Number(body.letter)
+    if (!all) {
+      if (!Number.isInteger(lid) || lid <= 0) return fail('bad_letter')
+      if (have.ids.includes(lid)) return fail('early_have', 409)
+      const l = await env.DB.prepare('SELECT opened_at FROM letters WHERE post_id = ? AND id = ?').bind(id, lid).first<{ opened_at: number | null }>()
+      if (!l) return fail('not_found', 404)
+      if (l.opened_at) return fail('early_have', 409)
+    } else if (!(await letters()).some((l) => !l.opened_at && !have.ids.includes(l.id))) return fail('early_have', 409)
+    const yen = all ? earlyAllYen(have.ids.length) : EARLY.one
+    const buyer = writerHash ?? post.owner_hash
+    const kind = body.kind === 'card' || body.kind === 'applepay' || body.kind === 'googlepay' ? body.kind : 'paypal'
+    const tries = await env.DB.prepare(
+      'SELECT SUM(writer_hash = ?1) w, COUNT(*) ip FROM pass_orders WHERE created_at > ?3 AND (writer_hash = ?1 OR ip_hash = ?2)',
+    ).bind(buyer, ipHash, dayAgo()).first<{ w: number | null; ip: number }>()
+    if ((tries?.w ?? 0) >= LIMITS.payTriesPerWriterPerDay || (tries?.ip ?? 0) >= LIMITS.payTriesPerIpPerDay) return fail('pay_limit', 429)
+    const now = Date.now()
+    const ref = randomId(14)
+    const order = await createPassOrder(env, {
+      ref, customId: `early:${id}:${lid}`, yen, kind,
+      description: all ? '早めに読む（ぜんぶ）' : '早めに読む（1通）', returnUrl: `${url.origin}/p/${id}`,
+    })
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO pass_orders (order_id, ref, writer_hash, season, kind, yen, status, ip_hash, created_at, updated_at, item, letter_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+    ).bind(order, ref, buyer, post.season, kind, yen, 'created', ipHash, now, now, 'early', lid).run()
+    return json({ order })
+  }
+
+  // POST /api/p/:id/early/finish — after the owner approved: capture PayPal's order; the right to open is given, once.
+  if (rest === '/early/finish' && req.method === 'POST') {
+    if (!isOwner) return fail('forbidden', 403)
+    if (!charmSale) return fail('not_found', 404)
+    if (typeof body.order !== 'string' || !/^[A-Z0-9]{8,32}$/.test(body.order)) return fail('bad_order')
+    const row = await env.DB.prepare("SELECT yen, kind, letter_id FROM pass_orders WHERE order_id = ? AND item = 'early'").bind(body.order).first<{ yen: number; kind: string; letter_id: number | null }>()
+    if (!row || row.letter_id == null) return fail('bad_order')
+    const done = await finishPassOrder(env, body.order, `early:${id}:${row.letter_id}`, row.yen)
+    const now = Date.now()
+    if (done.status === 'paid') {
+      // Given only while the order still waits, in one batch with marking it paid: a second call gives nothing.
+      const [given] = await env.DB.batch([
+        env.DB.prepare("INSERT OR IGNORE INTO early (post_id, letter_id, order_id, created_at) SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM pass_orders WHERE order_id = ?3 AND status = 'created')")
+          .bind(id, row.letter_id, body.order, now),
+        env.DB.prepare('UPDATE pass_orders SET status = ?, capture = ?, reason = NULL, updated_at = ? WHERE order_id = ?')
+          .bind(done.held ? 'held' : 'paid', done.capture, now, body.order),
+      ])
+      if (given.meta.changes && env.PAYPAL_ENV === 'live') sendRevenue(req, row.yen, { item: 'early', provider: 'paypal', method: row.kind ?? '', scope: row.letter_id ? 'one' : 'all' }, body.v)
+      return json({ status: 'paid' })
+    }
+    await env.DB.prepare("UPDATE pass_orders SET status = 'failed', reason = ?, updated_at = ? WHERE order_id = ? AND status = 'created'")
+      .bind(done.reason.slice(0, 60), now, body.order).run()
+    return json({ status: 'failed', reason: done.reason })
   }
 
   // POST /api/p/:id/gacha/order — the owner starts paying for a pack of turns (`pack`: its number of turns).
@@ -979,9 +1052,10 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   // POST /api/p/:id/open — the owner opens one letter, from 00:00 on New Year's Day (Japan time).
   if (rest === '/open' && req.method === 'POST') {
     if (!isOwner) return fail('forbidden', 403)
-    if (!unlocked) return fail('too_early', 403)
     const lid = Number(body.letter)
-    if (!Number.isInteger(lid)) return fail('bad_letter')
+    if (!Number.isInteger(lid) || lid <= 0) return fail('bad_letter')
+    // Before New Year only a letter the owner paid to read early (早めに読む): that one, or every letter of the post.
+    if (!unlocked && !(await env.DB.prepare('SELECT 1 FROM early WHERE post_id = ? AND letter_id IN (0, ?)').bind(id, lid).first())) return fail('too_early', 403)
     await env.DB.prepare('UPDATE letters SET opened_at = ? WHERE post_id = ? AND id = ? AND opened_at IS NULL')
       .bind(Date.now(), id, lid).run()
     const l = await env.DB.prepare('SELECT id, from_name, sticker, greet, tone, design, body, image FROM letters WHERE post_id = ? AND id = ?')
@@ -1035,6 +1109,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       env.DB.prepare('DELETE FROM taps WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM specials WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM gacha WHERE post_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM early WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM gacha_pulls WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM posts WHERE id = ?').bind(id),
     ])
@@ -1075,6 +1150,7 @@ export async function cleanup(env: Env) {
       env.DB.prepare('DELETE FROM taps WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM specials WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM gacha WHERE post_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM early WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM gacha_pulls WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM posts WHERE id = ?').bind(id),
     ])

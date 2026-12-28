@@ -1712,6 +1712,7 @@ a.gift-entry { text-decoration: none; }
 .notice.charm-gift > .btn { width: 100%; }
 .charm-sub { color: var(--muted); font-size: 0.9rem; }
 .charm-cap { font-weight: 900; font-size: 0.8rem; color: var(--ink); }
+.charm-mihon { display: inline-block; margin-right: 6px; padding: 1px 7px; border: 1px solid currentColor; border-radius: 4px; font-size: 0.7rem; }
 .charm-fine { font-size: 0.74rem; color: var(--muted); }
 .charm-wish { font-weight: 700; font-size: 0.92rem; color: var(--ink); }
 .charm-scene { background: linear-gradient(#33508a, #1c2b52); border: 2px solid var(--kin); border-radius: 14px; padding: 8px 12% 10px; }
@@ -1991,3 +1992,24 @@ a.gift-entry { text-decoration: none; }
 .gift-pay h1 { font-size: 1.25rem; margin: 0 0 12px; text-align: center; }
 .gift-pay .charm-pay-pic { margin-inline: auto; }
 .gift-back { margin: 0; padding: 12px; border-radius: 12px; background: #fff6dc; font-weight: 700; font-size: 0.9rem; line-height: 1.7; }
+
+/* 早めに読む: the owner's card on top of the page, and the two choices in its pay sheet. */
+.early { max-width: 520px; margin: 14px auto; padding: 16px 14px 14px; border-radius: var(--radius); background: linear-gradient(#fff8e1, #fdeab5); border: 2px solid var(--kin); color: #3a2a08; box-shadow: 0 6px 18px rgba(120, 85, 15, 0.18); text-align: center; }
+.early h2 { margin: 0 0 4px; font: 900 1.2rem/1.45 var(--display); }
+.early-sub { margin: 0 0 10px; font-size: 0.86rem; }
+.early-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; text-align: left; }
+.early-list li { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 12px; background: #fffdf8; border: 1.5px solid #ecd9a4; border-radius: 12px; }
+.early-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; }
+.early-len { font-size: 0.74rem; color: #7a6332; white-space: nowrap; }
+.early-go { min-height: 34px; padding: 0 14px; border-radius: 999px; border: 2px solid var(--kin-e); background: #fff; color: #3a2a08; font: 900 0.84rem var(--body); cursor: pointer; white-space: nowrap; }
+.early-go.on { background: var(--shu); border-color: var(--shu-2); color: #fff; }
+.early-more { margin: 0 0 8px; background: none; border: 0; padding: 4px; color: #7a6332; font: 700 0.8rem var(--body); text-decoration: underline; cursor: pointer; }
+.early-all { width: 100%; margin-top: 4px; }
+.early-fine { margin: 12px 0 0; font-size: 0.74rem; color: #7a6332; }
+.early-opts { display: grid; gap: 8px; margin-bottom: 12px; }
+.early-opts button { display: flex; align-items: center; gap: 10px; padding: 12px; text-align: left; background: #fff; color: inherit; border: 2px solid #e3d8c0; border-radius: 12px; font: inherit; cursor: pointer; }
+.early-opts button.on { border-color: #b3261e; background: #fff4ef; }
+.early-opts span { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.early-opts b { font-size: 1rem; }
+.early-opts small { font-size: 0.74rem; opacity: 0.75; line-height: 1.5; }
+.early-opts i { font-style: normal; font: 900 1.05rem var(--display); color: var(--shu-2); }
