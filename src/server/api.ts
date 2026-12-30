@@ -5,8 +5,8 @@ import { earlyQuote,
 import { sniff, stripMetadata } from './image'
 import { createPassOrder, finishPassOrder, paySetup, type PayEnv } from './paypal'
 import { advanceSong, dropSongs, ownerSong, songAudio, songOn, writerSong, type SongRow } from './song'
-import { gachaOf, ownerGacha, pull, shelfOf } from './gacha'
-import { advanceSpecial, keepLines, ownerSpecial, pickedLetters, picksOf, specialOf } from './special'
+import { gachaOf, ownerGacha, pull, shelfOf, type GachaRow } from './gacha'
+import { advanceSpecial, keepLines, ownerSpecial, pickedLetters, picksOf, specialOf, type SpecialRow } from './special'
 
 /**
  * PAY: how 記念切手 are paid for. Unset: not on sale. 'paypal': through PayPal (src/server/paypal.ts; PAYPAL_ENV says
@@ -131,6 +131,55 @@ function sendRevenue(req: Request, yen: number, props: Record<string, string>, v
   } catch {}
 }
 
+const LETTERS_SQL = `SELECT l.id, l.from_name, l.sticker, l.greet, l.tone, l.design, l.body, l.writer_hash, l.opened_at, l.image,
+        CASE WHEN p.hidden = 0 THEN l.reply_post END AS reply_post
+       FROM letters l LEFT JOIN posts p ON p.id = l.reply_post WHERE l.post_id = ? ORDER BY l.id`
+/** 早めに読む rows of a post: 0 stands for every letter. */
+const earlyRows = (rows: { letter_id: number }[]) => {
+  const ids = rows.map((x) => x.letter_id)
+  return { all: ids.includes(0), ids: ids.filter((x) => x > 0) }
+}
+
+/**
+ * Everything GET /api/p/:id shows, read in one request to the database. D1 answers one request at a time and each costs
+ * far more than these small queries do: read one by one, a test copy was overloaded at about 40 page loads a second
+ * (2026-12-30), and at midnight on New Year's Day every open page loads at once.
+ * `owner`: an owner key was sent. The caller checks it before using the owner's rows.
+ */
+async function readView(env: Env, id: string, writerHash: string | null, owner: boolean) {
+  const q = (sql: string, ...v: unknown[]) => env.DB.prepare(sql).bind(...v)
+  const none = env.DB.prepare('SELECT 1 WHERE 0')
+  const r = await env.DB.batch([
+    q('SELECT * FROM posts WHERE id = ?', id),
+    q(LETTERS_SQL, id),
+    q('SELECT item FROM gacha_pulls WHERE post_id = ? AND dup = 0 ORDER BY id', id),
+    q("SELECT letter_id, kind, grade FROM omamori WHERE post_id = ? AND status = 'paid'", id),
+    q('SELECT kind, value, COUNT(*) n, SUM(writer_hash = ?) mine FROM taps WHERE post_id = ? GROUP BY kind, value', writerHash ?? '', id),
+    q('SELECT * FROM songs WHERE post_id = ?', id),
+    writerHash ? q('SELECT origin, code_hash FROM passes WHERE writer_hash = ? AND season = (SELECT season FROM posts WHERE id = ?)', writerHash, id) : none,
+    owner ? q('SELECT * FROM specials WHERE post_id = ?', id) : none,
+    owner ? q('SELECT free_used, bought, paid_used FROM gacha WHERE post_id = ?', id) : none,
+    owner ? q('SELECT letter_id FROM early WHERE post_id = ?', id) : none,
+    owner && writerHash
+      ? q('SELECT post_id FROM letters WHERE writer_hash = ? AND post_id IN (SELECT reply_post FROM letters WHERE post_id = ? AND reply_post IS NOT NULL)', writerHash, id)
+      : none,
+  ])
+  const rows = <T>(i: number) => r[i].results as T[]
+  return {
+    post: rows<Post>(0)[0] ?? null,
+    letters: rows<Letter>(1),
+    shelf: [...new Set(rows<{ item: string }>(2).map((x) => x.item))],
+    charms: rows<{ letter_id: number; kind: string; grade: string }>(3),
+    taps: rows<{ kind: string; value: string; n: number; mine: number }>(4),
+    songs: rows<SongRow>(5),
+    pass: rows<{ origin: string | null; code_hash: string | null }>(6)[0] ?? null,
+    special: rows<SpecialRow>(7)[0] ?? null,
+    gacha: rows<GachaRow>(8)[0] ?? null,
+    early: rows<{ letter_id: number }>(9),
+    replied: rows<{ post_id: string }>(10),
+  }
+}
+
 export async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
   const path = url.pathname.replace(/^\/api/, '')
   const ip = req.headers.get('cf-connecting-ip') || '0'
@@ -221,18 +270,15 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   const m = path.match(/^\/p\/([a-z0-9]{8})(\/.*)?$/)
   if (!m) return fail('not_found', 404)
   const [, id, rest = ''] = m
-  const post = await env.DB.prepare('SELECT * FROM posts WHERE id = ?').bind(id).first<Post>()
-  if (!post || post.hidden) return fail('not_found', 404)
   const k = req.method === 'GET' || raw ? url.searchParams.get('k') : body.k
   const w = req.method === 'GET' || raw ? url.searchParams.get('w') : body.w
-  const isOwner = keyOk(k) && (await sha(k)) === post.owner_hash
   const writerHash = keyOk(w) ? await sha(`w:${w}`) : null
+  const view = rest === '' && req.method === 'GET' ? await readView(env, id, writerHash, keyOk(k)) : null
+  const post = view ? view.post : await env.DB.prepare('SELECT * FROM posts WHERE id = ?').bind(id).first<Post>()
+  if (!post || post.hidden) return fail('not_found', 404)
+  const isOwner = keyOk(k) && (await sha(k)) === post.owner_hash
   const letters = async () =>
-    (await env.DB.prepare(
-      `SELECT l.id, l.from_name, l.sticker, l.greet, l.tone, l.design, l.body, l.writer_hash, l.opened_at, l.image,
-        CASE WHEN p.hidden = 0 THEN l.reply_post END AS reply_post
-       FROM letters l LEFT JOIN posts p ON p.id = l.reply_post WHERE l.post_id = ? ORDER BY l.id`)
-      .bind(id).all<Letter>()).results
+    (await env.DB.prepare(LETTERS_SQL).bind(id).all<Letter>()).results
   const unlocked = isUnlocked(post.season)
   const setup = paySetup(env)
   const payMode = env.PAY === 'test' ? 'test' : env.PAY === 'paypal' && setup ? 'paypal' : null
@@ -254,8 +300,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   /** 早めに読む: what the owner bought. `all`: every letter of the post; `ids`: letters bought one by one. */
   const earlyOf = async () => {
     const r = await env.DB.prepare('SELECT letter_id FROM early WHERE post_id = ?').bind(id).all<{ letter_id: number }>()
-    const ids = r.results.map((x) => x.letter_id)
-    return { all: ids.includes(0), ids: ids.filter((x) => x > 0) }
+    return earlyRows(r.results)
   }
   /** 特別版カード: what this post's owner has bought, or started to. */
   const specialRow = () => specialOf(env, id)
@@ -281,43 +326,30 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
 
   // GET /api/p/:id — the post as this visitor may see it. Bodies only reach the owner, and only once opened.
   if (rest === '' && req.method === 'GET') {
-    const pass = await passRow()
-    // The owner's visits keep the post: see cleanup(). Written at most once a day.
-    if (isOwner && (post.seen_at ?? 0) < dayAgo()) {
+    const v = view!
+    const pass = v.pass
+    // The owner's visits keep the post: see cleanup(). Written at most once a day, and not in the first hour of New Year's
+    // Day, when nearly every owner comes at once: a later visit writes it.
+    const sinceUnlock = Date.now() - unlockAt(post.season)
+    if (isOwner && (post.seen_at ?? 0) < dayAgo() && !(sinceUnlock >= 0 && sinceUnlock < 3600_000)) {
       await env.DB.prepare('UPDATE posts SET seen_at = ? WHERE id = ?').bind(Date.now(), id).run()
     }
-    const list = await letters()
+    const list = v.letters
     const mine = writerHash ? list.find((l) => l.writer_hash === writerHash) : undefined
-    const special = isOwner ? await specialRow() : null
-    const shelf = await shelfOf(env, id)
-    const turns = isOwner ? await gachaOf(env, id) : null
-    const early = isOwner ? await earlyOf() : null
+    const special = isOwner ? v.special : null
+    const shelf = v.shelf
+    const turns = isOwner ? v.gacha : null
+    const early = isOwner ? earlyRows(v.early) : null
     // 歌の贈りもの: the songs of this post's letters, by letter.
-    const songs = new Map(
-      (isOwner || mine ? (await env.DB.prepare('SELECT * FROM songs WHERE post_id = ?').bind(id).all<SongRow>()).results : []).map((r) => [r.letter_id, r]),
-    )
+    const songs = new Map((isOwner || mine ? v.songs : []).map((r) => [r.letter_id, r]))
     // お守り: the charms hung on this post's letters, by letter. Everyone sees them.
-    const charms = new Map(
-      (await env.DB.prepare("SELECT letter_id, kind, grade FROM omamori WHERE post_id = ? AND status = 'paid'").bind(id).all<{ letter_id: number; kind: string; grade: string }>())
-        .results.map((r) => [r.letter_id, omamoriCode(r.kind, r.grade)]),
-    )
+    const charms = new Map(v.charms.map((r) => [r.letter_id, omamoriCode(r.kind, r.grade)]))
     // Owner: which friends' posts this browser has already written back to.
-    const replyIds = isOwner ? [...new Set(list.map((l) => l.reply_post).filter((x): x is string => !!x))] : []
-    const replied = new Set<string>()
-    // D1 allows 100 bound values per query.
-    for (let i = 0; writerHash && i < replyIds.length; i += 90) {
-      const ids = replyIds.slice(i, i + 90)
-      const r = await env.DB.prepare(
-        `SELECT post_id FROM letters WHERE writer_hash = ? AND post_id IN (${ids.map(() => '?').join(',')})`,
-      ).bind(writerHash, ...ids).all<{ post_id: string }>()
-      for (const x of r.results) replied.add(x.post_id)
-    }
+    const replied = new Set(isOwner ? v.replied.map((x) => x.post_id) : [])
     // Friends: how many others who wrote here have a post of their own. Only a number, and none below 3, so it points at no one.
     const others = new Set(list.filter((l) => l !== mine && l.reply_post).map((l) => l.reply_post)).size
     // One-tap answers: the characters chosen for the owner's year, and cheers for the wish.
-    const taps = (await env.DB.prepare(
-      'SELECT kind, value, COUNT(*) n, SUM(writer_hash = ?) mine FROM taps WHERE post_id = ? GROUP BY kind, value',
-    ).bind(writerHash ?? '', id).all<{ kind: string; value: string; n: number; mine: number }>()).results
+    const taps = v.taps
     const kanji = taps.filter((t) => t.kind === 'kanji').sort((a, b) => b.n - a.n)
     const cheer = taps.find((t) => t.kind === 'cheer')
     return json({
@@ -329,7 +361,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       kanji: kanji.map((t) => ({ k: t.value, n: t.n })), myKanji: kanji.find((t) => t.mine)?.value ?? null,
       unlockAt: unlockAt(post.season), seasonEnd: seasonEnd(post.season), now: Date.now(),
       // 記念切手: how they are sold here (null: not on sale) and whether this visitor already has the set.
-      pay: payMode, payClient: payMode === 'paypal' ? setup?.clientId : undefined, payLive: payMode === 'paypal' ? setup?.live : undefined, pass: !!pass, passCode: await myCode(pass),
+      pay: payMode, payClient: payMode === 'paypal' ? setup?.clientId : undefined, payLive: payMode === 'paypal' ? setup?.live : undefined, pass: !!pass, passCode: pass ? await myCode(pass) : undefined,
       // 先に出す年賀状: whether the post still waits for the friend it was made for, and whether this visitor is its sender.
       // 歌の贈りもの: on sale here (its price), or null.
       song: songSale ? { yen: SONG.yen } : null,
@@ -1061,13 +1093,17 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     if (!Number.isInteger(lid) || lid <= 0) return fail('bad_letter')
     // Before New Year only a letter the owner paid to read early (早めに読む): that one, or every letter of the post.
     if (!unlocked && !(await env.DB.prepare('SELECT 1 FROM early WHERE post_id = ? AND letter_id IN (0, ?)').bind(id, lid).first())) return fail('too_early', 403)
-    await env.DB.prepare('UPDATE letters SET opened_at = ? WHERE post_id = ? AND id = ? AND opened_at IS NULL')
-      .bind(Date.now(), id, lid).run()
-    const l = await env.DB.prepare('SELECT id, from_name, sticker, greet, tone, design, body, image FROM letters WHERE post_id = ? AND id = ?')
-      .bind(id, lid).first<{ id: number; from_name: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; image: string | null }>()
+    // One request to the database: see readView().
+    const [, letterRes, songRes, hungRes] = await env.DB.batch([
+      env.DB.prepare('UPDATE letters SET opened_at = ? WHERE post_id = ? AND id = ? AND opened_at IS NULL').bind(Date.now(), id, lid),
+      env.DB.prepare('SELECT id, from_name, sticker, greet, tone, design, body, image FROM letters WHERE post_id = ? AND id = ?').bind(id, lid),
+      env.DB.prepare('SELECT * FROM songs WHERE letter_id = ? AND post_id = ?').bind(lid, id),
+      env.DB.prepare("SELECT kind, grade FROM omamori WHERE letter_id = ? AND post_id = ? AND status = 'paid'").bind(lid, id),
+    ])
+    const l = letterRes.results[0] as { id: number; from_name: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; image: string | null } | undefined
     if (!l) return fail('not_found', 404)
-    const song = ownerSong(await env.DB.prepare('SELECT * FROM songs WHERE letter_id = ?').bind(l.id).first<SongRow>())
-    const hung = await env.DB.prepare("SELECT kind, grade FROM omamori WHERE letter_id = ? AND status = 'paid'").bind(l.id).first<{ kind: string; grade: string }>()
+    const song = ownerSong((songRes.results[0] as SongRow | undefined) ?? null)
+    const hung = hungRes.results[0] as { kind: string; grade: string } | undefined
     const omamori = hung ? omamoriCode(hung.kind, hung.grade) : null
     return json({ letter: { id: l.id, from: l.from_name, sticker: l.sticker, greet: l.greet, tone: l.tone, design: l.design, body: l.body, image: imageVersion(l.image), song, omamori } })
   }

@@ -121,6 +121,8 @@ export const Route = createFileRoute('/p/$id')({
 
 const PAINT = ['c1', 'c2', 'c3', 'c2', 'c1', 'c3']
 const SWING_MS = 950
+/** Pages open at midnight on New Year's Day load the post again within this time, not all in the same second. */
+const UNLOCK_SPREAD_MS = 20_000
 const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms))
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const NARROW = '(max-width: 600px)'
@@ -257,15 +259,12 @@ function PostPage() {
     setModal({ kind: 'write' })
   }, [post, sending])
 
-  // Redraw every 30 s, at the moment the post unlocks (with a reload), and when the page comes back to the front: a phone
-  // stops the timers of a page in the background.
+  // Redraw every 30 s, at the moment the post unlocks, and when the page comes back to the front: a phone stops the timers
+  // of a page in the background. The redraw alone makes the letters openable.
   const unlocked = post ? Date.now() + skew >= post.unlockAt : false
   useEffect(() => {
     if (!post) return
-    const check = () => {
-      tick((n) => n + 1)
-      if (!unlocked && Date.now() + skew >= post.unlockAt) load()
-    }
+    const check = () => tick((n) => n + 1)
     const t = window.setInterval(check, 30_000)
     const left = post.unlockAt - (Date.now() + skew)
     // setTimeout can't wait longer than about 24 days.
@@ -277,7 +276,18 @@ function PostPage() {
       window.clearTimeout(at)
       document.removeEventListener('visibilitychange', back)
     }
-  }, [post, skew, unlocked, load])
+  }, [post, skew])
+
+  // Data loaded before the unlock is loaded again after it. Every page open at midnight gets here in the same moment, so
+  // around then each waits its own random time; one that comes back to the front later loads at once.
+  const loadedAt = post?.now ?? 0
+  const opensAt = post?.unlockAt ?? 0
+  useEffect(() => {
+    if (!unlocked || loadedAt >= opensAt) return
+    const late = Date.now() + skew - opensAt > UNLOCK_SPREAD_MS
+    const t = window.setTimeout(load, late ? 0 : 1000 + Math.random() * UNLOCK_SPREAD_MS)
+    return () => window.clearTimeout(t)
+  }, [unlocked, loadedAt, opensAt, skew, load])
 
   // An owner coming back to a post that has passed 5, 10 or 20 letters is told once about the look it opened.
   const held = post?.letters.length ?? 0
@@ -415,7 +425,8 @@ function PostPage() {
       // Opened on this screen at once, whether or not the reload gets through.
       setPost((p) => p && { ...p, letters: p.letters.map((x) => (x.id === l.id ? { ...x, ...r.letter, opened: true } : x)) })
       setModal({ kind: 'open', letter: r.letter, charm: !!omamoriKind(r.letter.omamori) })
-      load()
+      // Before New Year the reload brings the new price of 早めに読む. After it, reading one letter after another needs none.
+      if (!unlocked) load()
     } catch (e) {
       flash(errorText(e))
     }
@@ -914,7 +925,8 @@ function PostPage() {
           next={(unlocked ? unopened : [...unopened.filter((l) => l.early), ...(post.early?.sale ? unopened.filter((l) => !l.early) : [])]).find((l) => l.id !== modal.letter.id) ?? null}
           reply={post.letters.find((l) => l.id === modal.letter.id) ?? null}
           onNext={(l) => { setModal(null); openLetter(l) }}
-          onClose={() => { setModal(null); load() }}
+          // Letters may have come in while reading: looked for when the page's data is over a minute old.
+          onClose={() => { setModal(null); if (!unlocked || Date.now() + skew - post.now > 60_000) load() }}
           flash={flash}
         />
       )}

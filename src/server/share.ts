@@ -7,15 +7,15 @@ type Env = { DB: D1Database }
 
 async function postInfo(env: Env, id: string) {
   if (!/^[a-z0-9]{8}$/.test(id)) return null
-  const post = await env.DB.prepare('SELECT id, name, season, gift_hash FROM posts WHERE id = ? AND hidden = 0')
-    .bind(id).first<{ id: string; name: string; season: number; gift_hash: string | null }>()
+  // One request to the database for all of it: see readView() in api.ts.
+  // `from`: for a post still waiting for the friend it was made for, who the first letter is from, for the link card the friend sees.
+  const post = await env.DB.prepare(
+    `SELECT p.id, p.name, p.season, p.gift_hash, (SELECT COUNT(*) FROM letters WHERE post_id = p.id) AS n,
+      CASE WHEN p.gift_hash IS NOT NULL THEN (SELECT from_name FROM letters WHERE post_id = p.id ORDER BY id LIMIT 1) END AS first_from
+     FROM posts p WHERE p.id = ? AND p.hidden = 0`,
+  ).bind(id).first<{ id: string; name: string; season: number; gift_hash: string | null; n: number; first_from: string | null }>()
   if (!post) return null
-  const c = await env.DB.prepare('SELECT COUNT(*) n, MIN(id) first FROM letters WHERE post_id = ?').bind(id).first<{ n: number; first: number | null }>()
-  // A post still waiting for the friend it was made for: who the first letter is from, for the link card the friend sees.
-  const from = post.gift_hash && c?.first
-    ? (await env.DB.prepare('SELECT from_name FROM letters WHERE id = ?').bind(c.first).first<{ from_name: string }>())?.from_name ?? null
-    : null
-  return { ...post, count: c?.n ?? 0, waiting: !!post.gift_hash, from }
+  return { id: post.id, name: post.name, season: post.season, count: post.n, waiting: !!post.gift_hash, from: post.first_from }
 }
 
 /** `gift`: the link is the one a sender gives the friend a post was made for (先に出す年賀状), so the card speaks to the receiver. */
