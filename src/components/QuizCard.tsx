@@ -3,7 +3,7 @@
 // here first, scored from a list in the bundle (no request), and the link out comes with the result.
 // The links open in the same tab: a new window often fails in those browsers, and the back button returns here.
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { expArm, track } from '../lib/client'
+import { track } from '../lib/client'
 import { QUIZ_ANSWERS, QUIZ_NOTE, QUIZ_TEXT } from '../lib/quizSample'
 
 export type QuizPlace = 'after_letter' | 'owner_wait' | 'owner_open'
@@ -66,18 +66,16 @@ function useShown(event: string, place: QuizPlace, arm?: string | null) {
 }
 
 /**
- * Experiment quiz_pick (2026-12-31): of those who saw the card with the text field, 23% tried an answer, and half of
- * those who answered went on to sugoquiz whatever the dice, so the loss is at the keyboard. Arm pick shows six
- * answers to tap, with the text field one tap away; arm type is the text field as before.
+ * Six answers to tap, with the text field one tap away. Experiment quiz_pick (2026-12-31, about 350 visitors an arm):
+ * with only the text field 17% answered and 9% went on to sugoquiz, with these 53% and 20%. Fewer of the pick arm made
+ * a post after their letter (15% against 22%); the owner took pick for all, the day being the last for letters.
+ * The events still say arm pick, so that they read on with the experiment's.
  */
-const ARMS = ['type', 'pick'] as const
 const PICKS = ['鮭', '梅', 'ツナマヨ', '昆布', '明太子', 'いくら']
 
 /** One question to try, then the link to the day's seven. */
 export function QuizCard({ place, unlocked }: { place: QuizPlace; unlocked: boolean }) {
-  // Drawn after the first paint: the server cannot know the arm.
-  const [arm, setArm] = useState<(typeof ARMS)[number] | null>(null)
-  useEffect(() => setArm(expArm('ap_quiz_pick', ARMS)), [])
+  const arm = 'pick'
   const ref = useShown('quiz_shown', place, arm)
   const [typing, setTyping] = useState(false)
   const [text, setText] = useState('')
@@ -91,11 +89,11 @@ export function QuizCard({ place, unlocked }: { place: QuizPlace; unlocked: bool
     if (found) {
       setHit(found)
       setMiss('')
-      track('quiz_answered', { place, dice: found[1], n: tries.current, arm: arm ?? 'type', how })
+      track('quiz_answered', { place, dice: found[1], n: tries.current, arm, how })
     } else {
       setMiss(t.slice(0, 20))
       setText('')
-      track('quiz_miss', { place, a: t.slice(0, 20), n: tries.current, arm: arm ?? 'type' })
+      track('quiz_miss', { place, a: t.slice(0, 20), n: tries.current, arm })
     }
   }
   function submit(e: FormEvent) {
@@ -103,7 +101,7 @@ export function QuizCard({ place, unlocked }: { place: QuizPlace; unlocked: bool
     const t = text.trim()
     if (t) answer(t, 'type')
   }
-  const picking = arm === 'pick' && !typing
+  const picking = !typing
 
   return (
     <div className="notice quiz-card" ref={ref}>
@@ -125,7 +123,7 @@ export function QuizCard({ place, unlocked }: { place: QuizPlace; unlocked: bool
             {[1, 2, 3, 4, 5, 6].map((i) => <i key={i} className={i === hit[1] ? 'at' : i < hit[1] ? 'on' : undefined} />)}
           </div>
           <p className="quiz-why">すごクイズは毎日7問。7問で最大42マス、すごろくの「上がり」をめざします。</p>
-          <a className="btn btn-red" href={out('/', place)} onClick={() => track('quiz_out', { place, dice: hit[1], at: 'result', arm: arm ?? 'type' })}>
+          <a className="btn btn-red" href={out('/', place)} onClick={() => track('quiz_out', { place, dice: hit[1], at: 'result', arm })}>
             今日の7問で、上がりをめざす
           </a>
           <button type="button" className="btn-link" onClick={() => { setHit(null); setText('') }}>別の答えもためす</button>
@@ -157,7 +155,7 @@ export function QuizCard({ place, unlocked }: { place: QuizPlace; unlocked: bool
       )}
       <p className="quiz-fine">
         すごクイズ ・ 毎日7問 ・ 登録なし
-        {!hit && <>　<a href={out('/', place)} onClick={() => track('quiz_out', { place, dice: 0, at: 'link', arm: arm ?? 'type' })}>今日の7問をあそぶ</a></>}
+        {!hit && <>　<a href={out('/', place)} onClick={() => track('quiz_out', { place, dice: 0, at: 'link', arm })}>今日の7問をあそぶ</a></>}
       </p>
     </div>
   )
