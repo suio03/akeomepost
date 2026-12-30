@@ -1,0 +1,16 @@
+{
+ "taskId": "070e697f8f70d69520ca11d79b880727",
+ "credits": 12,
+ "tracks": [
+  {
+   "id": "7b7a589b-8ab0-4383-afba-19e6f204a2ea",
+   "url": "https://tempfile.aiquickdraw.com/r/7b7a589b-8ab0-4383-afba-19e6f204a2ea.mp3",
+   "duration": 102.2
+  },
+  {
+   "id": "a0d686ec-dbc9-489d-a87e-0dacea6193a3",
+   "url": "https://tempfile.aiquickdraw.com/r/a0d686ec-dbc9-489d-a87e-0dacea6193a3.mp3",
+   "duration": 118.8
+  }
+ ]
+}

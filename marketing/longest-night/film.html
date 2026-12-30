@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>いちばん長い夜</title>
+<link rel="stylesheet" href="/node_modules/@fontsource/shippori-mincho/japanese-600.css">
+<link rel="stylesheet" href="/node_modules/@fontsource/shippori-mincho/japanese-800.css">
+<link rel="stylesheet" href="/node_modules/@fontsource/shippori-mincho/latin-800.css">
+<link rel="stylesheet" href="/node_modules/@fontsource/zen-kaku-gothic-new/japanese-500.css">
+<link rel="stylesheet" href="/node_modules/@fontsource/zen-kaku-gothic-new/japanese-700.css">
+<link rel="stylesheet" href="/node_modules/@fontsource/zen-kaku-gothic-new/latin-500.css">
+<link rel="stylesheet" href="/node_modules/@fontsource/zen-kaku-gothic-new/latin-700.css">
+<link rel="stylesheet" href="/node_modules/@fontsource/zen-maru-gothic/japanese-700.css">
+<link rel="stylesheet" href="/node_modules/@fontsource/zen-maru-gothic/japanese-900.css">
+<link rel="stylesheet" href="/node_modules/@fontsource/zen-maru-gothic/latin-700.css">
+<link rel="stylesheet" href="/node_modules/@fontsource/zen-maru-gothic/latin-900.css">
+<style>
+  :root { --washi: #f6f1e7; --shu: #dd5530; --kin: #ebb84a; --ink: #1f2433; }
+  html, body { margin: 0; background: #05070f; overflow: hidden; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; transform-origin: 0 0; }
+  #stage canvas { position: absolute; inset: 0; width: 1080px; height: 1920px; display: block; }
+  #ui { position: absolute; inset: 0; pointer-events: none; }
+
+  .mincho { font-family: 'Shippori Mincho', serif; }
+  .goth { font-family: 'Zen Kaku Gothic New', sans-serif; }
+  .maru { font-family: 'Zen Maru Gothic', sans-serif; }
+
+  .cue { position: absolute; color: var(--washi); will-change: opacity; }
+  .cue.v { writing-mode: vertical-rl; }
+  .cue.v .col { display: block; white-space: nowrap; }
+  .cue.v .col + .col { margin-block-start: .42em; }
+  .cue.v .col:nth-child(2) { padding-inline-start: 1.15em; }
+  .cue.v .col:nth-child(3) { padding-inline-start: 2.3em; }
+  .cue.display { font-family: 'Shippori Mincho', serif; font-weight: 800; letter-spacing: .06em; line-height: 1.42; }
+  .cue.small { font-family: 'Zen Kaku Gothic New', sans-serif; font-weight: 500; font-size: 34px; letter-spacing: .22em; line-height: 1.7; opacity: .92; }
+  .cue span.ch { display: inline-block; }
+
+  .cue.stat { transform: translateX(-50%); text-align: center; white-space: nowrap; }
+  .cue.stat .label { font-family: 'Zen Kaku Gothic New', sans-serif; font-weight: 700; font-size: 34px; letter-spacing: .14em; color: #f6d98a; }
+  .cue.stat .big { font-family: 'Shippori Mincho', serif; font-weight: 800; font-size: 132px; line-height: 1.12; letter-spacing: .02em; }
+  .cue.stat .note { font-family: 'Zen Kaku Gothic New', sans-serif; font-weight: 500; font-size: 22px; letter-spacing: .12em; opacity: .7; margin-top: 10px; }
+
+  .cue.card { transform: translateX(-50%); text-align: center; white-space: nowrap; }
+  .cue.card .brand { font-family: 'Zen Maru Gothic', sans-serif; font-weight: 900; font-size: 74px; letter-spacing: .02em; display: flex; align-items: center; justify-content: center; gap: 20px; }
+  .cue.card .brand em { font-style: normal; color: var(--kin); }
+  .cue.card .brand svg { width: 92px; height: 92px; }
+  .cue.card .cord { width: 420px; height: 9px; margin: 26px auto 24px; border-radius: 5px; background: linear-gradient(var(--shu) 0 3px, #fffdf8 3px 6px, var(--kin) 6px 9px); }
+  .cue.card .url { font-family: 'Zen Maru Gothic', sans-serif; font-weight: 700; font-size: 54px; letter-spacing: .03em; }
+  .cue.card .bio { font-family: 'Zen Kaku Gothic New', sans-serif; font-weight: 500; font-size: 30px; letter-spacing: .18em; opacity: .8; margin-top: 14px; }
+
+  /* the spine */
+  #spine { position: absolute; left: 58px; top: 262px; width: 96px; display: flex; flex-direction: column; align-items: center; color: var(--washi); }
+  #spine span { writing-mode: vertical-rl; }
+  #spine .tag { font-family: 'Zen Kaku Gothic New', sans-serif; font-weight: 700; font-size: 24px; letter-spacing: .34em; color: #f6d98a; }
+  #spine .rule { width: 2px; height: 34px; background: #ebb84a; margin: 10px 0 14px; opacity: .8; }
+  #spine .num { font-family: 'Shippori Mincho', serif; font-weight: 800; font-size: 76px; line-height: 1; letter-spacing: .04em; height: 244px; }
+  #spine .place { font-family: 'Zen Kaku Gothic New', sans-serif; font-weight: 500; font-size: 23px; letter-spacing: .3em; opacity: .85; margin-top: 12px; }
+  #preload { position: absolute; left: -9999px; top: 0; opacity: 0; }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "/node_modules/three/build/three.module.js",
+    "three/addons/": "/node_modules/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="stage">
+  <div id="ui">
+    <div id="spine">
+      <span class="tag">除夜の鐘</span><span class="rule"></span><span class="num" id="num">〇</span><span class="place" id="place">こたつ</span>
+    </div>
+  </div>
+  <div id="preload"></div>
+</div>
+<script type="module" src="/film.js"></script>
+</body>
+</html>
