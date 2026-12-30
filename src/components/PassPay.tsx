@@ -45,11 +45,12 @@ export function usePrepay(clientId: string | undefined, live: boolean) {
  * visitors who opened a pay sheet in three days were there, none tried to pay), so a button leads there, where Google Pay works.
  * `as`: the writer and the tracker's visitor that page was opened for, in place of this browser's own.
  */
-export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, item = 'pass', order, label, out, as }: {
+export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, item = 'pass', earlyArm, order, label, out, as }: {
   postId: string; clientId: string; live: boolean; yen: number; stamp?: string; onPaid: (code?: string) => void; onBusy: (busy: boolean) => void
   item?: 'pass' | 'song' | 'omamori' | 'special' | 'gacha' | 'early'; order?: Record<string, string>; label?: string
-  out?: string; as?: { w: string; v?: string }
+  earlyArm?: 'control' | 'low'; out?: string; as?: { w: string; v?: string }
 }) {
+  const metrics: Record<string, string | number> = earlyArm ? { arm: earlyArm, yen, scope: order?.letter === 'all' ? 'all' : 'one' } : {}
   const [ready, setReady] = useState<PayReady | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'none'>('loading')
   const [cardOpen, setCardOpen] = useState(false)
@@ -104,31 +105,31 @@ export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, it
     busyOut.current(true)
     setSaid('')
     setNoAccount(false)
-    track(`${item}_checkout_opened`, { mode: 'paypal', method })
+    track(`${item}_checkout_opened`, { ...metrics, mode: 'paypal', method })
   }
   function done(method: Method, result: PayResult, info: PayInfo) {
     inFlight.current = false
     setBusy(null)
     busyOut.current(false)
     if (result === 'paid') {
-      track(`${item}_paid`, { mode: 'paypal', method, ...(stamp ? { stamp } : {}), ...(extra.current?.style ? { style: extra.current.style } : {}), ...(extra.current?.charm ? { charm: extra.current.charm } : {}) })
+      track(`${item}_paid`, { ...metrics, mode: 'paypal', method, ...(stamp ? { stamp } : {}), ...(extra.current?.style ? { style: extra.current.style } : {}), ...(extra.current?.charm ? { charm: extra.current.charm } : {}) })
       paid.current(code.current)
       return
     }
     if (result === 'cancelled') {
-      track(`${item}_cancelled`, { method })
+      track(`${item}_cancelled`, { ...metrics, method })
       if (method === 'paypal' && (ready?.wallet || ready?.card)) {
         setNoAccount(true)
         if (ready.card) setCardOpen(true)
       }
       return
     }
-    track(`${item}_failed`, {
+    track(`${item}_failed`, { ...metrics,
       method, code: result, stage: info.stage ?? '', reason: info.reason ?? '',
       ...(info.error ? { error: info.error } : {}), ...(info.debug ? { debug: info.debug } : {}), ...(info.network ? { network: info.network } : {}),
     })
     const toCard = (method === 'applepay' || method === 'googlepay') && !!ready?.card && info.reason !== 'pay_limit'
-    setSaid(info.reason === 'pay_limit' ? 'お支払いの回数が多すぎます。また明日お試しください。' : (toCard && result === 'declined' ? `${method === 'applepay' ? 'Apple Pay' : 'Google Pay'}ではお支払いができませんでした。カード番号を入力してお支払いいただけます。` : (SAID[result] ?? SAID.failed!)))
+    setSaid(info.reason === 'price_changed' ? '価格が変わりました。ページを再読み込みしてご確認ください。' : info.reason === 'pay_limit' ? 'お支払いの回数が多すぎます。また明日お試しください。' : (toCard && result === 'declined' ? `${method === 'applepay' ? 'Apple Pay' : 'Google Pay'}ではお支払いができませんでした。カード番号を入力してお支払いいただけます。` : (SAID[result] ?? SAID.failed!)))
     // A wallet that didn't go through: the card form is the other way, so it is opened and brought into view.
     if (method !== 'card' && ready?.card) setCardOpen(true)
     if (toCard) setTimeout(() => boxes.number.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 100)
@@ -145,13 +146,13 @@ export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, it
         // Where no wallet leads, the card form is open from the start.
         setCardOpen(card && !w?.lead)
         setState('ready')
-        track(`${item}_methods`, { wallet: w?.kind ?? 'none', lead: w?.lead ? 1 : 0, form: card ? 1 : 0 })
+        track(`${item}_methods`, { ...metrics, wallet: w?.kind ?? 'none', lead: w?.lead ? 1 : 0, form: card ? 1 : 0 })
       },
       (err) => {
         console.warn('[pay] unavailable', err)
         if (off) return
         setState('none')
-        track(`${item}_failed`, { method: 'none', code: 'sdk' })
+        track(`${item}_failed`, { ...metrics, method: 'none', code: 'sdk' })
       },
     )
     return () => { off = true }

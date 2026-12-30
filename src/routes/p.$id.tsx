@@ -14,15 +14,16 @@ import { DmSheet, PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, StoryShe
 import {
   ApiError, ERRORS, markRewardSeen, markSeen, rewardSeen, seenOf, IN_APP_NAME, api, draftCameBack, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
   ownerUrl, postUrl, rememberOwned, savePictures, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, groupsSent, markGroupSent, resendDone, markResendDone, markLinkSent, markSendStep, sendStepDue, linkUnsent, reminded, markReminded, type InApp,
+  SITE_URL,
 } from '../lib/client'
 import { SongGift, SongPlayer, type GivenSong, type MySong } from '../components/SongGift'
 import { Charm, CharmReveal, OmamoriGift } from '../components/Omamori'
 import { PassPay } from '../components/PassPay'
-import { EarlyCard, EarlySheet, earlyArm, type EarlyPick, type EarlyState } from '../components/Early'
+import { EarlyCard, EarlySheet, type EarlyPick, type EarlyState } from '../components/Early'
 import { PopupCard } from '../components/PopupCard'
 import { CardStill } from '../components/CardStill'
 import { SpecialDemo } from '../components/SpecialDemo'
-import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, REWARD_THEMES, SPECIAL_STAMPS, THEMES, TONES, STICKERS, STICKER_ART, TOP_STICKERS, etoOf, faceOf, foilOf, isSpecialStamp, isSticker, isUnlocked, lateLine, matsuEnd, OMAMORI, SPECIAL, omamoriKind } from '../lib/shared'
+import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, REWARD_THEMES, SPECIAL_STAMPS, THEMES, TONES, STICKERS, STICKER_ART, TOP_STICKERS, bodyLinesOf, etoOf, faceOf, foilOf, isSpecialStamp, isSticker, isUnlocked, lateLine, matsuEnd, OMAMORI, SPECIAL, omamoriKind } from '../lib/shared'
 import { prepareImage, type Prepared } from '../lib/compressImage'
 import { makeArtPic, makeKujiPic } from '../lib/sharePic'
 
@@ -86,6 +87,7 @@ type Modal =
   | { kind: 'story'; from: string }
   | { kind: 'dm'; copied: boolean }
   | { kind: 'ownerlink' }
+  | { kind: 'notowner' }
   | { kind: 'look' }
   | { kind: 'qa' }
   | { kind: 'reward'; id: string }
@@ -93,17 +95,6 @@ type Modal =
   /** 早めに読む: the payment for one letter (its id) or the whole post. */
   | { kind: 'early'; pick: EarlyPick }
   | null
-
-/** The arm of early_read in this browser; the exposure is sent once a post in a visit. */
-const earlySeen = new Set<string>()
-function earlyArmOf(id: string) {
-  const arm = earlyArm()
-  if (!earlySeen.has(id)) {
-    earlySeen.add(id)
-    track('experiment_exposure', { experiment: 'early_read', arm })
-  }
-  return arm
-}
 
 /** Per post, whether the capsule machine stands on top in this visit (see gachaFirst). */
 const gachaTop = new Map<string, boolean>()
@@ -456,15 +447,10 @@ function PostPage() {
   const empties = Array.from({ length: slots - count })
   // On a phone, an owner with letters comes back for the card and the letters: those come first, and sending moves
   // under them (the bar at the foot of the screen sends too).
-  // 早めに読む (experiment early_read): half of the owners with a sealed letter get the offer; whoever bought keeps it.
-  const earlySealed = post.isOwner && !unlocked && !!post.early && post.letters.some((l) => !l.opened)
-  const earlyBought = !!post.early?.hasAll || (post.early?.singles ?? 0) > 0
-  const earlyOn = earlySealed && (earlyBought || (!!post.early?.sale && earlyArmOf(post.id) === 'early'))
-  // In that half the owner has one thing to buy: the 特別版カード is not offered (a bought one stays), and the card row goes with it.
-  const cardOff = earlyOn && !post.special?.paid
-  const lean = post.isOwner && !unlocked && narrow && count >= CARD_FROM && !cardOff
+  const earlyOn = post.isOwner && !unlocked && !!post.early && post.letters.some((l) => !l.opened && (post.early?.sale || l.early))
+  const lean = post.isOwner && !unlocked && narrow && count >= CARD_FROM && !earlyOn
   function pickEarly(pick: EarlyPick, from: string) {
-    track(pick === 'all' ? 'early_all_tapped' : 'early_letter_tapped', { from })
+    track(pick === 'all' ? 'early_all_tapped' : 'early_letter_tapped', { from, arm: post!.early!.arm, yen: pick === 'all' ? post!.early!.all : post!.early!.one })
     setModal({ kind: 'early', pick })
   }
   // An owner who has turns sees the capsule machine first; without turns it stays below the send card. Where it stands
@@ -722,7 +708,7 @@ function PostPage() {
           </div>
         )}
 
-        {post.isOwner && count >= CARD_FROM && !lean && !cardOff && <CardRow post={post} unlocked={unlocked} reload={load} />}
+        {post.isOwner && count >= CARD_FROM && !lean && <CardRow post={post} unlocked={unlocked} reload={load} />}
 
         {!gachaFirst && gachaRow}
 
@@ -770,6 +756,7 @@ function PostPage() {
               l={l}
               paint={PAINT[i % 6]}
               isOwner={post.isOwner}
+              price={earlyOn && post.early?.sale && !l.opened && !l.early ? post.early.one : undefined}
               fresh={!!news?.ids.includes(l.id)}
               ready={post.isOwner && !l.opened && (unlocked || !!l.early)}
               opening={opening === l.id}
@@ -881,6 +868,15 @@ function PostPage() {
           </div>
         )}
         {post.isOwner && <OwnerTools post={post} flash={flash} reload={load} onLink={() => askOwnerLink('tools')} onLook={() => setModal({ kind: 'look' })} />}
+
+        {/* An owner in another app or browser is a visitor here: three wrote to the Q&A that their own post took them for someone else (2026-12-29). */}
+        {!post.isOwner && !ownerKey(post.id) && (
+          <p className="not-owner">
+            <button type="button" className="btn-link" onClick={() => { track('owner_help_opened', { app: inApp ?? 'browser' }); setModal({ kind: 'notowner' }) }}>
+              自分のポストなのに、持ち主の画面にならないとき
+            </button>
+          </p>
+        )}
 
         {!post.isOwner && (
           <div id="own" style={{ maxWidth: 520, margin: '40px auto 0' }}>
@@ -1036,6 +1032,40 @@ function PostPage() {
           <button type="button" className="btn-link reward-later" onClick={() => { copyOwner(post.id, flash); setModal(null) }}>
             自分用にコピーする
           </button>
+        </Sheet>
+      )}
+      {modal?.kind === 'notowner' && (
+        <Sheet title="持ち主の画面にならないとき" onClose={() => setModal(null)}>
+          <p className="muted look-note">
+            ポストの持ち主は、<b>つくったときのアプリ（ブラウザ）だけ</b>が覚えています。別のアプリで開くと、友だちと同じ画面になります。
+          </p>
+          {inApp ? (
+            <>
+              <p className="muted look-note">
+                いまは<b>{IN_APP_NAME[inApp]}の中</b>で開いています。SafariやChromeでつくった場合は、そのブラウザでこのページを開いてください。{inApp !== 'line' && 'LINEの中でつくった場合は、LINEのトークでこのポストのリンクをタップしてください。'}
+              </p>
+              {inApp === 'line' && (
+                <a className="btn btn-gold" style={{ width: '100%' }} href={externalUrl(`${SITE_URL}/p/${post.id}`)} onClick={() => track('owner_help_out')}>
+                  ブラウザで開く
+                </a>
+              )}
+            </>
+          ) : (
+            <p className="muted look-note">
+              <b>LINEやInstagramの中でつくった場合</b>は、そのアプリのトークや投稿にある、このポストのリンクをタップして開いてください。ほかのブラウザ（Safari・Chrome）でつくった場合は、そのブラウザで開いてください。
+            </p>
+          )}
+          <button
+            type="button"
+            className={inApp === 'line' ? 'btn-link reward-later' : 'btn btn-gold'}
+            style={inApp === 'line' ? undefined : { width: '100%' }}
+            onClick={() => { track('owner_help_copied'); copyText(`${SITE_URL}/p/${post.id}`).then(() => flash('ポストのリンクをコピーしました。つくったときのアプリで開いてね。')) }}
+          >
+            ポストのリンクをコピー
+          </button>
+          <p className="muted look-note" style={{ margin: '14px 0 0' }}>
+            持ち主の画面で開けたら、ページの下のほうにある<b>「自分用のリンクを保存」</b>を押しておくと、どのアプリからでも開けます。届いた年賀状は消えていません。
+          </p>
         </Sheet>
       )}
       {pic.shown && <PicViewer shown={pic.shown} post={post} onClose={pic.close} />}
@@ -1457,8 +1487,8 @@ const PLUS = (
 
 /** One letter: a 年賀はがき with the sender's sticker as its stamp. Opening swings the card away like a door. */
 function Envelope({
-  l, paint, isOwner, fresh, ready, opening, onClick,
-}: { l: Letter; paint: string; isOwner: boolean; fresh: boolean; ready: boolean; opening: boolean; onClick: () => void }) {
+  l, paint, isOwner, fresh, ready, opening, onClick, price,
+}: { l: Letter; price?: number; paint: string; isOwner: boolean; fresh: boolean; ready: boolean; opening: boolean; onClick: () => void }) {
   const open = isOwner && ((l.opened && !!l.body) || opening)
   const cls = ['door', paint, 'filled']
   if (open) cls.push('open')
@@ -1469,9 +1499,9 @@ function Envelope({
   const charm = omamoriKind(l.omamori)
   if (charm && !open) cls.push('has-charm')
   const label = `${l.from}さんの年賀状${l.hasImage ? '・絵入り' : ''}${charm ? `・${charm.label}のお守りつき` : ''}${open ? '（開封済み）' : ready ? '（開封できます）' : '（封をしています）'}`
-  const tag = l.mine ? 'あなた' : ready && !opening ? '開けて！' : fresh ? '新着' : ''
+  const tag = price ? `今すぐ ¥${price}` : l.mine ? 'あなた' : ready && !opening ? '開けて！' : fresh ? '新着' : ''
   return (
-    <button type="button" className={cls.join(' ')} onClick={onClick} aria-label={label} data-sp={foilOf(l.sticker) ?? undefined}>
+    <button type="button" className={cls.join(' ')} onClick={onClick} aria-label={price ? `${label} 今すぐ読む ¥${price}` : label} data-sp={foilOf(l.sticker) ?? undefined}>
       <span className="door-in">
         {open && <Sticker s={l.sticker} className="door-stk" decorative />}
       </span>
@@ -1573,22 +1603,8 @@ function MiniPost({ name, theme, owner, plain }: { name: string; theme: string; 
   )
 }
 
-/** The arm of experiment invite_first for this browser, drawn once and kept. */
-function inviteArm(): 'gift_first' | 'invite_first' {
-  const KEY = 'ak_exp_invite_first'
-  try {
-    const kept = localStorage.getItem(KEY)
-    if (kept === 'gift_first' || kept === 'invite_first') return kept
-    const drawn = Math.random() < 0.5 ? 'gift_first' : 'invite_first'
-    localStorage.setItem(KEY, drawn)
-    return drawn
-  } catch {
-    return 'gift_first'
-  }
-}
-
 /**
- * Experiment invite_first, on the post a writer made right after their letter: making it took them away from the page
+ * On the post a writer made right after their letter: making it took them away from the page
  * that sells the お守り, so the offer follows them here as one row under the send buttons; a tap opens the same card.
  * `id`: this new post. The post written to is the one CreateForm noted for it.
  */
@@ -1954,7 +1970,7 @@ function CharmCarried({ id }: { id: string }) {
   const load = useCallback(async () => {
     let wrote: string | null = null
     try { wrote = localStorage.getItem(`ap_wrote_to:${id}`) } catch {}
-    if (!wrote || !/^[a-z0-9]{8}$/.test(wrote) || inviteArm() !== 'invite_first') return
+    if (!wrote || !/^[a-z0-9]{8}$/.test(wrote)) return
     try {
       setTo(await api<Post>(`/p/${wrote}?${new URLSearchParams({ w: writerKey() })}`))
     } catch {}
@@ -2005,13 +2021,8 @@ function ReplyPrompt({
     if (proof && justWrote) track('peers_shown', { n: post.peers })
   }, [proof, justWrote, post.peers])
 
-  // Experiment invite_first: the paid gifts (charm, song) sat above the invitation to make a post, and after they went
-  // on sale the share of writers who made one fell from about 33% to 25%. Half the writers get the invitation first.
-  const [arm] = useState(inviteArm)
-  const asked = !letter.replyPost
-  useEffect(() => {
-    if (asked) track('experiment_exposure', { experiment: 'invite_first', arm })
-  }, [asked, arm])
+  // The invitation to make a post stands above the paid gifts: in experiment invite_first (2026-12-27 to 12-30) 25.3%
+  // of writers made a post with the invitation first and 20.6% with the gifts first.
 
   const unlocked = isUnlocked(post.season)
   const sealed = unlocked
@@ -2066,7 +2077,6 @@ function ReplyPrompt({
 
   const owner = ownerName(post.name)
   const who = owner ?? '持ち主'
-  const inviteFirst = arm === 'invite_first'
   return (
     <>
       <div className="sent-row" role="status">
@@ -2082,7 +2092,6 @@ function ReplyPrompt({
           {letter.opened ? '見る' : '書き直す'}
         </button>
       </div>
-      {!inviteFirst && songGift}
       <div className="notice reply-prompt" id="reply">
         {mine ? (
           <>
@@ -2118,7 +2127,7 @@ function ReplyPrompt({
           </>
         )}
       </div>
-      {inviteFirst && songGift}
+      {songGift}
       {/* Under the invitation: nearly everyone who makes a post after writing does so within two minutes, so the fortune mustn't come first. */}
       <KujiCard post={post} />
     </>
@@ -2696,10 +2705,18 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
     else saveDraft(post.id, { from, sticker, greet, tone, design, body })
   }, [post.id, mine, face, from, sticker, greet, tone, design, body])
 
+  const lines = bodyLinesOf(body).length
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     const blank = !body.trim() ? 'body' : !from.trim() ? 'from' : null
     setMissing(blank)
+    // Lines past the eighth are not kept by the server: a writer lost the end of a letter without a word (2026-12-30).
+    if (blank !== 'body' && lines > LIMITS.bodyLines) {
+      track('letter_invalid', { field: 'lines', n: lines })
+      bodyEl.current?.scrollIntoView({ block: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' })
+      bodyEl.current?.focus({ preventScroll: true })
+      return
+    }
     if (blank === 'from') {
       // The name is the one thing most often forgotten (1 writer in 6): ask for it here, over the letter, and go on.
       track('letter_invalid', { field: blank })
@@ -2837,7 +2854,7 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
                 <small>切手を変える</small>
               </button>
             </div>
-            <label className={`wm-msg${missing === 'body' ? ' wm-missing' : ''}`}>
+            <label className={`wm-msg${missing === 'body' || lines > LIMITS.bodyLines ? ' wm-missing' : ''}`}>
               <span className="sr-only">メッセージ</span>
               <textarea
                 ref={bodyEl}
@@ -2849,6 +2866,11 @@ function WriteModal({ post, onClose, onDone }: { post: Post; onClose: () => void
                 required
               />
             </label>
+            {lines > LIMITS.bodyLines && (
+              <p className="wm-lines" role="alert">
+                いま{lines}行です。届くのは{LIMITS.bodyLines}行までなので、改行を{lines - LIMITS.bodyLines}つ減らしてください。
+              </p>
+            )}
             <div className="wm-card-foot">
               <span className="wm-nenga" aria-hidden="true">年賀</span>
               <label className={`wm-from${from.trim() ? '' : ' wm-blank'}${missing === 'from' ? ' wm-missing' : ''}`}>
@@ -3187,7 +3209,7 @@ function OpenModal({
       <div className="modal-actions" style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 12, flexWrap: 'wrap' }}>
         {next ? (
           <button className="btn btn-red btn-small" onClick={() => onNext(next)}>
-            {post.early && next.early === false ? '次の1通も読む' : '次の1通を開ける'}
+            {post.early && next.early === false ? `次の1通も今すぐ読む ¥${post.early.one}` : '次の1通を開ける'}
           </button>
         ) : (
           <button className="btn btn-red btn-small" onClick={onClose}>

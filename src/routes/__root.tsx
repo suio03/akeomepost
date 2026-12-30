@@ -27,6 +27,12 @@ export const Route = createRootRoute({
         children:
           'window.plausible=window.plausible||function(){(window.plausible.q=window.plausible.q||[]).push(arguments)}',
       },
+      {
+        // Google AdSense. No ad shows until the site is approved and units or Auto ads are set up in AdSense.
+        src: 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8372997811102254',
+        async: true,
+        crossOrigin: 'anonymous',
+      },
     ],
   }),
   shellComponent: RootDocument,

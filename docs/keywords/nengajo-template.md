@@ -3,7 +3,7 @@
 - Market / language: Japan / Japanese
 - Started: 2026-12-14
 - Page: `/nengajo-template` (`src/routes/nengajo-template.tsx`, picture maker `src/lib/templatePic.ts`)
-- Now: live since 2026-12-13 14:37 UTC (CF version 864f1502). Not committed yet. Owner: no baseline, no ChatGPT tracking.
+- Now: live since 2026-12-13 14:37 UTC (CF version 864f1502). Commit b1857f8. Owner: no baseline, no ChatGPT tracking.
 
 ## Steps
 

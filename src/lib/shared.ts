@@ -115,9 +115,16 @@ export const OMAMORI = {
  * 早めに読む: the owner pays to open letters before New Year. One letter, or every letter of the post (those that arrive
  * later too). A letter already bought takes its price off the whole post, down to `floor`.
  */
-export const EARLY = { one: 300, all: 980, floor: 300 }
-/** The price of the whole post for an owner who bought `singles` letters one by one. */
-export const earlyAllYen = (singles: number) => Math.max(EARLY.floor, EARLY.all - EARLY.one * singles)
+export const EARLY = {
+  control: { one: 300, all: 980, floor: 300 },
+  low: { one: 100, all: 300, floor: 100 },
+}
+/** Stable 50/50 assignment across visits and wallet handoffs. Only the server has the owner's SHA-256 hex digest. */
+export function earlyQuote(ownerHash: string, singles: number) {
+  const arm = parseInt(ownerHash[0], 16) < 8 ? 'control' : 'low'
+  const price = EARLY[arm]
+  return { arm, one: price.one, all: Math.max(price.floor, price.all - price.one * singles) } as const
+}
 
 export const SPECIAL = {
   yen: 1500,
@@ -410,6 +417,10 @@ export const clean = (s: unknown, max: number) =>
 /** A letter body: line breaks are kept (at most LIMITS.bodyLines lines, no more than one blank line in a row). */
 export function cleanBody(s: unknown, max: number) {
   if (typeof s !== 'string') return ''
+  return bodyLinesOf(s).slice(0, LIMITS.bodyLines).join('\n').slice(0, max)
+}
+/** The lines of a letter body as they would be kept, before the cut at LIMITS.bodyLines: the form warns when there are more. */
+export function bodyLinesOf(s: string) {
   return s
     .replace(/\r\n?/g, '\n')
     .split('\n')
@@ -418,9 +429,6 @@ export function cleanBody(s: unknown, max: number) {
     .replace(/\n{3,}/g, '\n\n')
     .trim()
     .split('\n')
-    .slice(0, LIMITS.bodyLines)
-    .join('\n')
-    .slice(0, max)
 }
 
 /** A post's id doubles as its code for places where links can't be tapped (Instagram and TikTok pictures): `7RJC UGNZ`. */

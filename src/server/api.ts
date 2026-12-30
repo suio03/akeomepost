@@ -1,5 +1,5 @@
 import { waitUntil } from 'cloudflare:workers'
-import { EARLY, earlyAllYen,
+import { earlyQuote,
   IDLE_DAYS, LIMITS, OMAMORI, PASS, SONG, SPECIAL, clean, GACHA, cardLines, cleanBody, hasContactOrLink, isKanji, isDesign, isGreet, isReportReason, isSticker, isTheme, isTone, isUnlocked, omamoriKind, omamoriCode, omamoriGradeById, songStyle, themeNeeds, seasonEnd, seasonFor, unlockAt,
 } from '../lib/shared'
 import { sniff, stripMetadata } from './image'
@@ -248,6 +248,9 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   const songSale = false as boolean
   /** お守り is sold here: payments are on. */
   const charmSale = payMode === 'paypal'
+  // Pause new sales only. Existing orders can finish and purchased benefits remain available.
+  const gachaSale = false
+  const specialSale = false
   /** 早めに読む: what the owner bought. `all`: every letter of the post; `ids`: letters bought one by one. */
   const earlyOf = async () => {
     const r = await env.DB.prepare('SELECT letter_id FROM early WHERE post_id = ?').bind(id).all<{ letter_id: number }>()
@@ -331,14 +334,14 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       // 歌の贈りもの: on sale here (its price), or null.
       song: songSale ? { yen: SONG.yen } : null,
       // 特別版カード, for the owner: on sale here or bought (its price, whether it is paid, who was chosen to stand), or null.
-      special: isOwner && (charmSale || special?.status === 'paid') ? { yen: SPECIAL.yen, paid: special?.status === 'paid', stand: standOf(special?.stand), made: special?.status === 'paid' ? ownerSpecial(special) : null } : null,
+      special: isOwner && (specialSale || special?.status === 'paid') ? { yen: SPECIAL.yen, paid: special?.status === 'paid', stand: standOf(special?.stand), made: special?.status === 'paid' ? ownerSpecial(special) : null } : null,
       // 新春ガチャ: the ornaments on the post's shelf (everyone sees them); for the owner, the turns left and whether turns are sold here.
-      gacha: { shelf, mine: isOwner ? { ...ownerGacha(turns, list.length, shelf), sale: charmSale } : null },
+      gacha: { shelf, mine: isOwner ? { ...ownerGacha(turns, list.length, shelf), sale: gachaSale } : null },
       // お守り: on sale here (its price), or null.
       omamori: charmSale ? { yen: OMAMORI.yen } : null,
       // 早めに読む, for the owner before New Year: the prices where it is sold, and what was bought.
       early: early && !unlocked && ((charmSale && !post.gift_hash) || early.all || early.ids.length)
-        ? { sale: charmSale && !post.gift_hash && !early.all, one: EARLY.one, all: earlyAllYen(early.ids.length), hasAll: early.all, singles: early.ids.length }
+        ? { sale: charmSale && !post.gift_hash && !early.all, ...earlyQuote(post.owner_hash, early.ids.length), hasAll: early.all, singles: early.ids.length }
         : null,
       gift: post.gift_writer ? { waiting: !!post.gift_hash, mine: writerHash === post.gift_writer } : null,
       letters: list.map((l) => ({
@@ -554,7 +557,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   // POST /api/p/:id/special/order — the owner starts paying for 特別版カード: PayPal's order is made. One per post.
   if (rest === '/special/order' && req.method === 'POST') {
     if (!isOwner) return fail('forbidden', 403)
-    if (!charmSale) return fail('not_found', 404)
+    if (!specialSale) return fail('not_found', 404)
     if ((await specialRow())?.status === 'paid') return json({ pass: true })
     // Counted like a writer's tries: by this browser's key, or by the post when it has none.
     const buyer = writerHash ?? post.owner_hash
@@ -623,7 +626,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     const got = await pull(env, id, n)
     if (!got) return fail('no_turns')
     const shelf = await shelfOf(env, id)
-    return json({ got, shelf, mine: { ...ownerGacha(await gachaOf(env, id), n, shelf), sale: charmSale } })
+    return json({ got, shelf, mine: { ...ownerGacha(await gachaOf(env, id), n, shelf), sale: gachaSale } })
   }
 
   // POST /api/p/:id/early/order — the owner starts paying to read before New Year: one letter (`letter`: its id) or all ('all').
@@ -641,7 +644,9 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       if (!l) return fail('not_found', 404)
       if (l.opened_at) return fail('early_have', 409)
     } else if (!(await letters()).some((l) => !l.opened_at && !have.ids.includes(l.id))) return fail('early_have', 409)
-    const yen = all ? earlyAllYen(have.ids.length) : EARLY.one
+    const quote = earlyQuote(post.owner_hash, have.ids.length)
+    const yen = all ? quote.all : quote.one
+    if (body.quotedYen !== String(yen)) return fail('price_changed', 409)
     const buyer = writerHash ?? post.owner_hash
     const kind = body.kind === 'card' || body.kind === 'applepay' || body.kind === 'googlepay' ? body.kind : 'paypal'
     const tries = await env.DB.prepare(
@@ -677,7 +682,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
         env.DB.prepare('UPDATE pass_orders SET status = ?, capture = ?, reason = NULL, updated_at = ? WHERE order_id = ?')
           .bind(done.held ? 'held' : 'paid', done.capture, now, body.order),
       ])
-      if (given.meta.changes && env.PAYPAL_ENV === 'live') sendRevenue(req, row.yen, { item: 'early', provider: 'paypal', method: row.kind ?? '', scope: row.letter_id ? 'one' : 'all' }, body.v)
+      if (given.meta.changes && env.PAYPAL_ENV === 'live') sendRevenue(req, row.yen, { item: 'early', arm: earlyQuote(post.owner_hash, 0).arm, provider: 'paypal', method: row.kind ?? '', scope: row.letter_id ? 'one' : 'all' }, body.v)
       return json({ status: 'paid' })
     }
     await env.DB.prepare("UPDATE pass_orders SET status = 'failed', reason = ?, updated_at = ? WHERE order_id = ? AND status = 'created'")
@@ -688,7 +693,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   // POST /api/p/:id/gacha/order — the owner starts paying for a pack of turns (`pack`: its number of turns).
   if (rest === '/gacha/order' && req.method === 'POST') {
     if (!isOwner) return fail('forbidden', 403)
-    if (!charmSale) return fail('not_found', 404)
+    if (!gachaSale) return fail('not_found', 404)
     const pack = GACHA.packs.find((x) => String(x.n) === String(body.pack))
     if (!pack) return fail('bad_pack')
     // Not sold once the turns already held give every ornament still missing.

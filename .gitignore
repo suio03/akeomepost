@@ -11,3 +11,6 @@ dev.log
 # Raw 1024px sticker renders (the site uses public/stickers/*.webp)
 design/stickers-src/
 !.dev.vars.example
+
+# Rendered promo media (rebuild with the scripts in marketing/)
+marketing/*/out/

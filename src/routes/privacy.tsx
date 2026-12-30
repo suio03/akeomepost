@@ -5,7 +5,7 @@ export const Route = createFileRoute('/privacy')({
   head: () => seo({ title: 'プライバシーポリシー｜あけおめポスト', description: 'あけおめポストが保存する情報、見られる人、削除の時期。', path: '/privacy' }),
   component: () => (
     <>
-      <PageHero title="プライバシーポリシー" sub="最終更新：2026年12月27日" sticker="omikuji" />
+      <PageHero title="プライバシーポリシー" sub="最終更新：2026年12月28日" sticker="omikuji" />
       <div className="narrow prose">
         <p>あけおめポストにはアカウントがありません。ポストが動くのに必要な情報だけを保存します。届いた年賀状を残すか消すかは、ポストの持ち主が決められます。</p>
         <h2>保存する情報</h2>
@@ -30,6 +30,8 @@ export const Route = createFileRoute('/privacy')({
         <p>ポストをつくった人は、いつでも年賀状を削除したり、ポストごと削除したりできます。ポストと年賀状（画像を含む）は、持ち主が削除するまで保存されます。持ち主は「年賀状アルバム」で年賀状を印刷したり、画像として保存したりできます。持ち主が13か月のあいだ一度も開かなかったポストは、年賀状ごと自動で削除されます。報告された年賀状は、確認のため最大90日間保管したあと削除します。</p>
         <h2>アクセス解析</h2>
         <p>自前のアクセス解析ツールで、ページの表示回数とボタンのクリック数を数えています。同じブラウザからの再訪を数えるために、ランダムな番号をCookieにひとつ保存します。広告には使わず、ほかのサイトとも共有しません。個人を特定する情報は保存せず、年賀状の内容も見ません。</p>
+        <h2>広告</h2>
+        <p>このサイトは、Googleの広告配信サービス「Google AdSense」を使っています。ページを開くとGoogleのプログラムが読み込まれ、ページのURL、IPアドレス、ブラウザの種類などがGoogleに送られます。GoogleはCookieを使い、このサイトやほかのサイトへのアクセスにもとづいた広告を表示することがあります。パーソナライズ広告は<a href="https://adssettings.google.com/" target="_blank" rel="noreferrer">Googleの広告設定</a>で無効にできます。Googleによる情報の扱いは<a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noreferrer">Googleのポリシー</a>をご覧ください。</p>
         <h2>年齢</h2>
         <p>13歳以上の方を対象としています。</p>
         <h2>お問い合わせ</h2>
