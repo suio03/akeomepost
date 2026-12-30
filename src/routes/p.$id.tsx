@@ -22,6 +22,7 @@ import { PassPay } from '../components/PassPay'
 import { EarlyCard, EarlySheet, type EarlyPick, type EarlyState } from '../components/Early'
 import { PopupCard } from '../components/PopupCard'
 import { CardStill } from '../components/CardStill'
+import { KumiCard, QuizCard } from '../components/QuizCard'
 import { SpecialDemo } from '../components/SpecialDemo'
 import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, REWARD_THEMES, SPECIAL_STAMPS, THEMES, TONES, STICKERS, STICKER_ART, TOP_STICKERS, bodyLinesOf, etoOf, faceOf, foilOf, isSpecialStamp, isSticker, isUnlocked, lateLine, matsuEnd, OMAMORI, SPECIAL, omamoriKind } from '../lib/shared'
 import { prepareImage, type Prepared } from '../lib/compressImage'
@@ -691,6 +692,9 @@ function PostPage() {
           />
         )}
 
+        {/* High on the page: an owner before New Year is waiting, with nothing to open. */}
+        {post.isOwner && !unlocked && <QuizCard place="owner_wait" unlocked={false} />}
+
         {gachaFirst && gachaRow}
 
         {lean && <CardRow post={post} unlocked={unlocked} big reload={load} />}
@@ -857,6 +861,7 @@ function PostPage() {
           </div>
         )}
 
+        {post.isOwner && unlocked && <KumiCard season={post.season} writers={new Set(post.letters.map((l) => l.from)).size} />}
         {post.isOwner && !unlocked && <ReminderCard post={post} />}
         {post.isOwner && unlocked && <ResultShare post={post} opened={count - unopened.length} pic={pic} flash={flash} />}
         {post.isOwner && unlocked && count > unopened.length && (
@@ -2056,7 +2061,7 @@ function ReplyPrompt({
     </>
   )
   if (letter.replyPost) {
-    if (!justWrote) return <>{songGift}<KujiCard post={post} /></>
+    if (!justWrote) return <>{songGift}<QuizCard place="after_letter" unlocked={unlocked} /><KujiCard post={post} /></>
     return (
       <>
       {songGift}
@@ -2068,6 +2073,7 @@ function ReplyPrompt({
           自分のポストにもどる
         </Link>
       </div>
+      <QuizCard place="after_letter" unlocked={unlocked} />
       <KujiCard post={post} />
       </>
     )
@@ -2104,6 +2110,8 @@ function ReplyPrompt({
           {letter.opened ? '見る' : '書き直す'}
         </button>
       </div>
+      {/* Above the invitation to make a post: the season ends in days, and what is left of its visitors is sent on to すごクイズ. */}
+      <QuizCard place="after_letter" unlocked={unlocked} />
       <div className="notice reply-prompt" id="reply">
         {mine ? (
           <>
