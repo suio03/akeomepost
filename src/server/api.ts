@@ -292,9 +292,11 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   /** 歌の贈りもの is sold here: payments are on and the song makers' keys are set. */
   // 歌の贈りもの is no longer sold to writers (2026-12-27).
   const songSale = false as boolean
-  /** お守り is sold here: payments are on. */
-  const charmSale = payMode === 'paypal'
-  // Pause new sales only. Existing orders can finish and purchased benefits remain available.
+  // Nothing is sold since 2026-12-30 (2 sales, ¥400, from 25,420 writers shown the お守り; none for 早めに読む).
+  // New sales only: an order already made can still finish (`canFinish`), and what was bought stays.
+  const canFinish = payMode === 'paypal'
+  const charmSale = false as boolean
+  const earlySale = false as boolean
   const gachaSale = false
   const specialSale = false
   /** 早めに読む: what the owner bought. `all`: every letter of the post; `ids`: letters bought one by one. */
@@ -372,8 +374,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       // お守り: on sale here (its price), or null.
       omamori: charmSale ? { yen: OMAMORI.yen } : null,
       // 早めに読む, for the owner before New Year: the prices where it is sold, and what was bought.
-      early: early && !unlocked && ((charmSale && !post.gift_hash) || early.all || early.ids.length)
-        ? { sale: charmSale && !post.gift_hash && !early.all, ...earlyQuote(post.owner_hash, early.ids.length), hasAll: early.all, singles: early.ids.length }
+      early: early && !unlocked && ((earlySale && !post.gift_hash) || early.all || early.ids.length)
+        ? { sale: earlySale && !post.gift_hash && !early.all, ...earlyQuote(post.owner_hash, early.ids.length), hasAll: early.all, singles: early.ids.length }
         : null,
       gift: post.gift_writer ? { waiting: !!post.gift_hash, mine: writerHash === post.gift_writer } : null,
       letters: list.map((l) => ({
@@ -614,7 +616,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   // POST /api/p/:id/special/finish — after the owner approved: capture PayPal's order; the post's card is then special.
   if (rest === '/special/finish' && req.method === 'POST') {
     if (!isOwner) return fail('forbidden', 403)
-    if (!charmSale) return fail('not_found', 404)
+    if (!canFinish) return fail('not_found', 404)
     if (typeof body.order !== 'string' || !/^[A-Z0-9]{8,32}$/.test(body.order)) return fail('bad_order')
     const done = await finishPassOrder(env, body.order, `special:${id}`, SPECIAL.yen)
     const now = Date.now()
@@ -664,7 +666,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   // POST /api/p/:id/early/order — the owner starts paying to read before New Year: one letter (`letter`: its id) or all ('all').
   if (rest === '/early/order' && req.method === 'POST') {
     if (!isOwner) return fail('forbidden', 403)
-    if (!charmSale || unlocked || post.gift_hash) return fail('not_found', 404)
+    if (!earlySale || unlocked || post.gift_hash) return fail('not_found', 404)
     const have = await earlyOf()
     if (have.all) return fail('early_have', 409)
     const all = body.letter === 'all'
@@ -700,7 +702,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   // POST /api/p/:id/early/finish — after the owner approved: capture PayPal's order; the right to open is given, once.
   if (rest === '/early/finish' && req.method === 'POST') {
     if (!isOwner) return fail('forbidden', 403)
-    if (!charmSale) return fail('not_found', 404)
+    if (!canFinish) return fail('not_found', 404)
     if (typeof body.order !== 'string' || !/^[A-Z0-9]{8,32}$/.test(body.order)) return fail('bad_order')
     const row = await env.DB.prepare("SELECT yen, kind, letter_id FROM pass_orders WHERE order_id = ? AND item = 'early'").bind(body.order).first<{ yen: number; kind: string; letter_id: number | null }>()
     if (!row || row.letter_id == null) return fail('bad_order')
@@ -752,7 +754,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   // POST /api/p/:id/gacha/finish — after the owner approved: capture PayPal's order; the pack's turns are added, once.
   if (rest === '/gacha/finish' && req.method === 'POST') {
     if (!isOwner) return fail('forbidden', 403)
-    if (!charmSale) return fail('not_found', 404)
+    if (!canFinish) return fail('not_found', 404)
     if (typeof body.order !== 'string' || !/^[A-Z0-9]{8,32}$/.test(body.order)) return fail('bad_order')
     const row = await env.DB.prepare("SELECT yen, kind FROM pass_orders WHERE order_id = ? AND item = 'gacha'").bind(body.order).first<{ yen: number; kind: string }>()
     const pack = GACHA.packs.find((x) => x.yen === row?.yen)
@@ -871,7 +873,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   // POST /api/p/:id/omamori/finish — after the buyer approved: capture PayPal's order; the charm then hangs on the
   // letter. The order must be for this writer's letter and the kind it names.
   if (rest === '/omamori/finish' && req.method === 'POST') {
-    if (!charmSale) return fail('not_found', 404)
+    if (!canFinish) return fail('not_found', 404)
     const lid = await myLetterId()
     if (!lid) return fail('bad_writer')
     if (typeof body.order !== 'string' || !/^[A-Z0-9]{8,32}$/.test(body.order)) return fail('bad_order')

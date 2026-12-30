@@ -2039,7 +2039,7 @@ function ReplyPrompt({
   const unlocked = isUnlocked(post.season)
   const sealed = unlocked
     ? 'ポストの持ち主がすぐに開けられます。開封されるまでは書き直せます。'
-    : `${post.season}年1月1日0時にポストの持ち主が開けます（持ち主がえらべば、それより早く開けることもあります）。開けられるまでは何度でも書き直せます。`
+    : `${post.season}年1月1日0時にポストの持ち主が開けます。開けられるまでは何度でも書き直せます。`
   const charmSale = !!post.omamori && !!post.payClient
   const songGift = (
     <>
