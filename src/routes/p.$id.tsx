@@ -1123,7 +1123,7 @@ function OwnerBar({ igFirst, onLine, onStory, onMore }: { igFirst: boolean; onLi
         </button>
       )}
       <button type="button" className="btn btn-gold" tabIndex={aside ? -1 : 0} onClick={onMore}>
-        ほかのSNS
+        コピー・ほか
       </button>
     </div>
   )
