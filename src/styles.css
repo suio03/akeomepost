@@ -794,7 +794,7 @@ section.block { padding: 80px 0 0; }
 .modal.ctr .note-paper { text-align: left; font: 700 1.1rem/31px var(--body); color: #2c2f3b; }
 .modal.ctr .modal-actions { justify-content: center; }
 .modal-kicker { font: 900 0.85rem var(--body); letter-spacing: 0.14em; color: var(--shu-2); margin: 0 0 4px; }
-.modal .x { position: absolute; top: 10px; right: 12px; background: none; border: 0; font-size: 1.6rem; line-height: 1; cursor: pointer; color: var(--muted); padding: 6px; }
+.modal .x { position: absolute; top: 10px; right: 12px; background: none; border: 0; font-size: 1.6rem; line-height: 1; cursor: pointer; color: var(--muted); padding: 6px; z-index: 2; }
 .modal h2 { font-size: 1.5rem; padding-right: 28px; }
 .modal.ctr h2 { padding-right: 0; }
 .sticker-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin: 8px 0 16px; }

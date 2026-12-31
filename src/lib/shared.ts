@@ -161,7 +161,7 @@ export const OSONG = {
   /** Renders of a video, counting the first. */
   filmTries: 3,
   /** Unpaid words written in a day over all posts, unless the Worker's SONG_RUNS says otherwise: a stop on their cost. */
-  wordsPerDay: 1500,
+  wordsPerDay: 10_000,
 } as const
 export type OsongArm = keyof typeof OSONG.all
 /** Stable 50/50 assignment by the owner's SHA-256 hex digest (its second digit: 早めに読む used the first). */
