@@ -3,11 +3,12 @@
 // Where the album is sold (the server's ALBUM_CENTS), reading it here stays free and saving or printing is paid for once
 // per post: the two buttons open a sheet that leads to Waffo's pay page (PayPay, cards, Apple Pay, Google Pay), which
 // sends the buyer back to this page with ?order=<ours>.
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { seo } from '../components/Chrome'
 import { CardFace } from '../components/CardFace'
-import { ApiError, ERRORS, IN_APP_NAME, SITE_URL, api, errorText, externalUrl, imageUrl, inAppBrowser, ownerKey, rememberOwned, savePictures, track, type InApp } from '../lib/client'
+import { OwnerAsk, type OwnerAsking } from '../components/OwnerAsk'
+import { ApiError, ERRORS, IN_APP_NAME, SITE_URL, api, errorText, externalUrl, imageUrl, inAppBrowser, ownerKey, ownerSure, rememberOwned, savePictures, track, type InApp } from '../lib/client'
 import { etoOf } from '../lib/shared'
 import { makeAlbumPics } from '../lib/albumPic'
 import { visitorId } from '../components/PassPay'
@@ -33,6 +34,8 @@ function AlbumPage() {
   const [post, setPost] = useState<Post | null>(null)
   const [key, setKey] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [ask, setAsk] = useState<OwnerAsking | null>(null)
+  const navigate = useNavigate()
   const [busy, setBusy] = useState('')
   const [note, setNote] = useState('')
   const [shown, setShown] = useState<string[] | null>(null)
@@ -72,22 +75,27 @@ function AlbumPage() {
     // Kept in a ref: the effect can run twice, and the second run no longer finds the key in the address bar.
     hashKey.current ??= window.location.hash.match(/k=([a-z0-9]{16,48})/)?.[1] ?? null
     const fromHash = hashKey.current
-    if (fromHash) history.replaceState(null, '', window.location.pathname + window.location.search)
-    const k = fromHash ?? ownerKey(id)
+    const k = ownerSure(id) ? ownerKey(id) : (fromHash ?? ownerKey(id))
     if (!k) return setError('owner')
+    // As on the post page: a key that may be in a friend's hands opens nothing until they say who they are.
+    if (!ownerSure(id)) return setAsk({ k, from: fromHash ? 'link' : 'stored' })
+    if (fromHash) history.replaceState(null, '', window.location.pathname + window.location.search)
     api<Post>(`/p/${id}?k=${k}`)
       .then((p) => {
         if (!p.isOwner) return setError('owner')
-        if (fromHash) rememberOwned(id, k, p.name)
+        rememberOwned(id, k, p.name)
         setKey(k)
         // A payment confirmed while this was loading is kept.
         setPost((old) => (old?.album?.paid && p.album ? { ...p, album: { ...p.album, paid: true } } : p))
         track('album_opened', { letters: p.letters.filter((l) => l.opened).length, ...(p.album?.sale ? { paid: String(p.album.paid) } : {}) })
       })
       .catch((e) => setError(e instanceof ApiError && e.status === 404 ? 'gone' : errorText(e)))
-  }, [id])
+  }, [id, ask])
   useEffect(() => () => shown?.forEach((u) => URL.revokeObjectURL(u)), [shown])
 
+  if (ask) {
+    return <OwnerAsk id={id} name="" ask={ask} onFriend={() => navigate({ to: '/p/$id', params: { id }, search: {} })} onOwner={() => setAsk(null)} />
+  }
   if (error) {
     return (
       <div className="narrow loading">

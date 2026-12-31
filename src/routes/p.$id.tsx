@@ -5,6 +5,7 @@ import { Twinkle, seo } from '../components/Chrome'
 import { Hagaki } from '../components/Hagaki'
 import { Sticker } from '../components/Sticker'
 import { CardFace } from '../components/CardFace'
+import { OwnerAsk, type OwnerAsking } from '../components/OwnerAsk'
 import { CreateForm, SWATCH } from '../components/CreateForm'
 import { Questions } from '../components/Questions'
 import { YearCards } from '../components/YearCards'
@@ -12,7 +13,7 @@ import { type Kuji, drawKuji, kujiOf, kujiText } from '../lib/kuji'
 import { GachaRow, GachaShelf, type GachaState } from '../components/Gacha'
 import { DmSheet, PicViewer, ResultShare, SharePanel, Sheet, ShareIcon, StorySheet, copyText, igUrl, inviteText, lineHref, openOut, usePics, useSharePic, xHref, lettersStep } from '../components/Share'
 import {
-  ApiError, ERRORS, markRewardSeen, markSeen, rewardSeen, seenOf, IN_APP_NAME, api, draftCameBack, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey,
+  ApiError, ERRORS, markRewardSeen, markSeen, rewardSeen, seenOf, IN_APP_NAME, api, draftCameBack, draftOf, errorText, forgetDraft, saveDraft, sendPatiently, transient, externalUrl, forgetOwned, forgetWritten, imageUrl, inAppBrowser, lastFrom, linkReply, owned, ownerKey, ownerSure, asideKey,
   ownerUrl, postUrl, rememberOwned, savePictures, shareUrl, rememberWritten, saveFrom, track, uploadImage, writerKey, giftOf, giftUrl, groupsSent, markGroupSent, resendDone, markResendDone, markLinkSent, markSendStep, sendStepDue, linkUnsent, reminded, markReminded, type InApp,
   SITE_URL,
 } from '../lib/client'
@@ -202,10 +203,14 @@ function PostPage() {
   const latest = useRef(0)
   const again = useRef({ n: 0, t: 0 })
   useEffect(() => () => { latest.current++; window.clearTimeout(again.current.t); again.current.n = 0 }, [id, peek])
+  // An owner key whose holder may be a friend is not used until they say who they are (OwnerAsk).
+  const [ownerAsk, setAskState] = useState<OwnerAsking | null>(null)
+  const askNow = useRef<OwnerAsking | null>(null)
+  const setAsk = (a: OwnerAsking | null) => { askNow.current = a; setAskState(a) }
   const load = useCallback(async () => {
     const mine = ++latest.current
     window.clearTimeout(again.current.t)
-    const k = ownerKey(id)
+    const k = askNow.current ? null : ownerKey(id)
     const qs = new URLSearchParams(peek === id ? {} : { w: writerKey() })
     if (k && peek !== id) qs.set('k', k)
     try {
@@ -262,22 +267,23 @@ function PostPage() {
   }, [id])
   const earlyAsked = useRef<EarlyPick | null>(null)
   useEffect(() => {
-    // Owner link: /p/<id>#k=<key> saves the key in this browser, then drops it from the address bar.
+    // Owner link: /p/<id>#k=<key>. The key stays in the address bar until the holder has said whose it is, so a reload asks again.
     // From LINE's browser on Android (EarlySheet's way out): the payment for 早めに読む opens here once the post is loaded.
     const e = window.location.hash.match(/early=(all|\d{1,12})/)
     if (e) earlyAsked.current = e[1] === 'all' ? 'all' : Number(e[1])
     const m = window.location.hash.match(/k=([a-z0-9]{16,48})/)
-    if (m) {
-      rememberOwned(id, m[1], '')
-      history.replaceState(null, '', window.location.pathname + window.location.search)
-    }
+    const kept = ownerKey(id)
+    if (ownerSure(id)) {
+      setAsk(null)
+      if (m) history.replaceState(null, '', window.location.pathname + window.location.search)
+    } else setAsk(m ? { k: m[1], from: 'link' } : kept ? { k: kept, from: 'stored' } : null)
     setGiftKey(window.location.hash.match(/g=([a-z0-9]{16,48})/)?.[1] ?? null)
     load()
   }, [id, load])
 
   useEffect(() => {
     const pick = earlyAsked.current
-    if (!post || pick === null) return
+    if (!post || pick === null || askNow.current) return
     earlyAsked.current = null
     if (!post.isOwner || !post.early?.sale) return
     if (pick !== 'all' && !post.letters.some((l) => l.id === pick && !l.opened && !l.early)) return
@@ -422,6 +428,20 @@ function PostPage() {
           ) : 'ポストを開けています…'}
         </div>
       </div>
+    )
+  }
+  if (ownerAsk) {
+    return (
+      <OwnerAsk
+        id={id} name={post.name} ask={ownerAsk}
+        onFriend={() => {
+          // The post was loaded without the key: it is already the friend's view.
+          setAsk(null)
+          window.scrollTo(0, 0)
+          if (!post.myLetter && !post.closed && post.letters.length < LIMITS.lettersPerPost) setModal({ kind: 'write' })
+        }}
+        onOwner={() => { setPost(null); setAsk(null); load() }}
+      />
     )
   }
 
@@ -607,7 +627,7 @@ function PostPage() {
         unlocked={unlocked}
         skew={skew}
         onDone={(k, name) => {
-          rememberOwned(post.id, k, name)
+          rememberOwned(post.id, k, name, true)
           history.replaceState(null, '', window.location.pathname)
           setGiftKey(null)
           flash(unlocked ? '受け取りました。タップして開けてみよう。' : `受け取りました。${post.season}年1月1日0時に開けられます。`)
@@ -790,14 +810,11 @@ function PostPage() {
           <div className="notice onboard">
             <h2>ポストができました 📮</h2>
             <p>
-              リンクを送ったら、<b>持ち主用リンク</b>を自分のLINEに送っておこう。別のスマホやLINEアプリの中で開くとき、これがないとポストを開けません。送り先は<b>「Keepメモ」</b>（自分だけのトーク）をえらんでね。
+              届いた年賀状を開けられるのは、<b>ポストをつくったこのブラウザ</b>です。1月1日0時になったら、同じブラウザで開いてね。別のスマホやアプリでも開きたいときは、自分用のリンクを保存しておけます。
             </p>
             <div className="row">
-              <button type="button" className="btn btn-gold btn-small" onClick={() => keepOnLine(post, 'onboard')}>
-                自分のLINEに送る
-              </button>
               <button type="button" className="btn-link" onClick={() => askOwnerLink('onboard')}>
-                自分用にコピー
+                自分用のリンクを保存
               </button>
             </div>
           </div>
@@ -1154,6 +1171,11 @@ function PostPage() {
           <p className="muted look-note" style={{ margin: '14px 0 0' }}>
             持ち主の画面で開けたら、ページの下のほうにある<b>「自分用のリンクを保存」</b>を押しておくと、どのアプリからでも開けます。届いた年賀状は消えていません。
           </p>
+          {asideKey(post.id) && (
+            <button type="button" className="btn-link reward-later" onClick={() => { setModal(null); setAsk({ k: asideKey(post.id)!, from: 'help' }) }}>
+              まちがえて「友だち」をえらんだとき
+            </button>
+          )}
         </Sheet>
       )}
       {pic.shown && <PicViewer shown={pic.shown} post={post} onClose={pic.close} />}
@@ -1317,11 +1339,9 @@ function ResendNotice({ post }: { post: Post }) {
 function SendStep({ post, n, igFirst, pic, onStory, onClose }: { post: Post; n: 1 | 2; igFirst: boolean; pic: ReturnType<typeof useSharePic>; onStory: () => void; onClose: () => void }) {
   const [copied, setCopied] = useState<'instagram' | 'copy' | null>(null)
   const later = () => {
-    if (keepRef.current === 'ask') track('keep_step_closed')
-    else if (!copied && !keepRef.current) track('send_step_closed', { n })
+    if (!copied) track('send_step_closed', { n })
     onClose()
   }
-  const keepRef = useRef<'ask' | 'done' | null>(null)
   const esc = useRef(later)
   esc.current = later
   useEffect(() => {
@@ -1329,21 +1349,11 @@ function SendStep({ post, n, igFirst, pic, onStory, onClose }: { post: Post; n: 
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
-  // After LINE: the way back on New Year's Day. Only 2 owners had put the reminder in by 2026-12-27; the card for it sits
-  // at the foot of the post. Here it is the next step, on the screen the owner comes back to from LINE.
-  const [keep, setKeep] = useState<'ask' | 'done' | null>(null)
   const line = () => {
     track('link_shared', { from: 'send_step', via: 'line', letters: '0' })
     markLinkSent(post.id)
     openOut(lineHref(inviteText(post), shareUrl(post.id, 'line', 'owner')))
-    if (!ownerKey(post.id) || reminded(post.id)) return onClose()
-    setKeep('ask')
-    track('keep_step_shown')
-  }
-  const keepIt = () => {
-    keepOnLine(post, 'send_step')
-    markReminded(post.id)
-    setKeep('done')
+    onClose()
   }
   const instagram = async () => {
     pic.prepare('invite')
@@ -1362,7 +1372,6 @@ function SendStep({ post, n, igFirst, pic, onStory, onClose }: { post: Post; n: 
   }
   // A screenshot or another copy may have replaced the link meanwhile.
   const [again, setAgain] = useState(false)
-  keepRef.current = keep
   const recopy = async () => {
     if (!copied || !(await copyText(copied === 'instagram' ? igUrl(post.id, 'dm') : shareUrl(post.id, copied, 'owner')))) return
     setAgain(true)
@@ -1371,24 +1380,8 @@ function SendStep({ post, n, igFirst, pic, onStory, onClose }: { post: Post; n: 
   return (
     <div className="modal-back">
       <div className="modal full send-step" role="dialog" aria-modal="true" aria-labelledby="send-step-t">
-        <button type="button" className="step-later" onClick={later}>{copied || keep === 'done' ? '閉じる' : 'あとで'}</button>
-        {keep ? (
-          <div className="step-body" role="status">
-            <p className="step-tag">{keep === 'done' ? '入口を用意しました' : 'リンクを送りました'}</p>
-            <h2 id="send-step-t">{keep === 'done' ? <>元旦に<br />ここから開けよう</> : <>つぎは、<br />元旦の入口を自分に</>}</h2>
-            <p className="step-lead">
-              {keep === 'done'
-                ? <><span>1月1日0時になったら、</span><span>自分のLINEのリンクから</span><span>年賀状を開けられます。</span></>
-                : <><span>1月1日0時に、</span><span>すぐ戻ってこられるように、</span><span>このポストの入口を</span><span>自分のLINEに送っておこう。</span></>}
-            </p>
-            {keep === 'ask' && (
-              <ol className="step-how">
-                <li>送り先は<b>「Keepメモ」</b>（自分だけのトーク）</li>
-                <li>友だちやグループには<b>送らない</b>でね</li>
-              </ol>
-            )}
-          </div>
-        ) : copied ? (
+        <button type="button" className="step-later" onClick={later}>{copied ? '閉じる' : 'あとで'}</button>
+        {copied ? (
           <div className="step-body" role="status">
             <h2 id="send-step-t">リンクを<br />コピーしました</h2>
             <p className="step-link"><span className="sh-ic">{ShareIcon.link}</span>akeomepost.com/p/{post.id}</p>
@@ -1407,14 +1400,7 @@ function SendStep({ post, n, igFirst, pic, onStory, onClose }: { post: Post; n: 
           </div>
         )}
         <div className="step-foot">
-          {keep ? (
-            <>
-              {keep === 'ask'
-                ? <button type="button" className="btn btn-gold send-main" onClick={keepIt}>自分のLINEに送る</button>
-                : <button type="button" className="btn btn-gold send-main" onClick={onClose}>自分のポストを見る</button>}
-              {keep === 'ask' && <button type="button" className="btn-link step-copy" onClick={later}>あとで</button>}
-            </>
-          ) : copied ? (
+          {copied ? (
             <>
               <button type="button" className="btn btn-gold send-main" onClick={recopy}>{again ? 'コピーしました' : 'もう一度コピーする'}</button>
               <button type="button" className="btn-link step-copy" onClick={onClose}>自分のポストを見る</button>
@@ -1644,23 +1630,20 @@ function ReminderCard({ post }: { post: Post }) {
     <div className="remind-card">
       <Sticker s="hatsuhinode" className="remind-stk" decorative />
       <div className="remind-copy">
-        <h2>{added ? '元旦の入口を用意しました' : '元旦に、すぐ戻ってこられるように'}</h2>
+        <h2>{added ? '元旦の予定を用意しました' : '元旦に、すぐ戻ってこられるように'}</h2>
         <p>
-          このポストの入口を、自分のLINEに送っておけます。送り先は「Keepメモ」（自分だけのトーク）をえらんでね。ほかの人には送らないで。
+          1月1日0時の予定を、カレンダーに入れておけます。時間になったら、ポストをつくったこのブラウザで開いてね。
         </p>
       </div>
       <div className="remind-acts">
-        <button type="button" className={`btn btn-small ${added ? 'btn-ghost' : 'btn-gold'}`} onClick={() => { keepOnLine(post, 'remind'); remember() }}>
-          {added ? 'もう一度LINEに送る' : '自分のLINEに送る'}
-        </button>
         <a
-          className="remind-cal"
+          className={`btn btn-small ${added ? 'btn-ghost' : 'btn-gold'}`}
           href={href}
           target={android ? '_blank' : undefined}
           rel="noopener"
           onClick={() => { track('reminder_added', { via: android ? 'google' : 'ics' }); remember() }}
         >
-          カレンダーにも入れる
+          カレンダーに入れる
         </a>
       </div>
     </div>
@@ -2593,19 +2576,6 @@ function ReplyAsk({ post, igFirst, flash }: { post: Post; igFirst: boolean; flas
   )
 }
 
-/**
- * Opens LINE's send screen with the owner link and a note to self, for the owner to send to their own Keepメモ:
- * a way back to the post on New Year's Day, from any browser. Nothing is sent by us.
- */
-function keepOnLine(post: { id: string; name: string; season: number }, from: string) {
-  const k = ownerKey(post.id)
-  if (!k) return
-  track('owner_link_kept', { from })
-  openOut(lineHref(
-    `【自分用メモ】${post.name}\n${post.season}年1月1日0時になったら、このリンクから年賀状を開けよう。\n※持ち主用のリンクです。ほかの人には送らないでね。`,
-    ownerUrl(post.id, k),
-  ))
-}
 /** Only from the sheet that says what this link is: owners took it for the invitation and sent it to their friends (2026-12-25). */
 function copyOwner(id: string, flash: (t: string) => void) {
   const k = ownerKey(id)

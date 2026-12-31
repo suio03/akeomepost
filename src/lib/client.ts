@@ -4,7 +4,8 @@ export const SITE_URL = 'https://akeomepost.com'
 export const SITE_HOST = 'akeomepost.com'
 export const SITE_NAME = 'あけおめポスト'
 
-type Owned = Record<string, { k: string; name: string; at: number }>
+/** `ok`: this browser made the post, received it as a gift, or said it is the owner's (OwnerAsk). */
+type Owned = Record<string, { k: string; name: string; at: number; ok?: boolean }>
 type Written = Record<string, { name: string; at: number }>
 
 const read = <T,>(key: string, fallback: T): T => {
@@ -27,10 +28,30 @@ const rand = (n: number) => {
 
 export const owned = () => read<Owned>('ap_owned', {})
 export const ownerKey = (id: string) => owned()[id]?.k ?? null
-export function rememberOwned(id: string, k: string, name: string) {
+export function rememberOwned(id: string, k: string, name: string, ok = false) {
   const o = owned()
-  o[id] = { k, name: name || o[id]?.name || '', at: o[id]?.at ?? Date.now() }
+  o[id] = { k, name: name || o[id]?.name || '', at: o[id]?.at ?? Date.now(), ...(ok || o[id]?.ok ? { ok: true } : {}) }
   write('ap_owned', o)
+  if (ok) dropAside(id)
+}
+/** The key is known to be in the owner's hands. A send-step record is made only in the browser that made the post. */
+export const ownerSure = (id: string) => { const o = owned()[id]; return !!o && (!!o.ok || !!sendSteps()[id]) }
+/**
+ * An owner key whose holder said they are a friend: out of use, but kept, so that an owner who tapped the wrong button
+ * can be asked again (from the help sheet) and doesn't lose the post.
+ */
+export const asideKey = (id: string) => read<Owned>('ap_owned_aside', {})[id]?.k ?? null
+export function setAsideOwned(id: string, k: string, name: string) {
+  const all = read<Owned>('ap_owned_aside', {})
+  all[id] = { k, name, at: Date.now() }
+  write('ap_owned_aside', all)
+  forgetOwned(id)
+}
+function dropAside(id: string) {
+  const all = read<Owned>('ap_owned_aside', {})
+  if (!(id in all)) return
+  delete all[id]
+  write('ap_owned_aside', all)
 }
 export function forgetOwned(id: string) {
   const o = owned()
@@ -151,7 +172,7 @@ export function markSendStep(id: string) {
 }
 /** True for a post made with the send step whose link this browser never sent: its owner is told so on every visit. */
 export const linkUnsent = (id: string) => { const s = sendSteps()[id]; return !!s && !s.sent }
-/** The owner sent the owner link to their own LINE or put the reminder in a calendar, per post (ReminderCard, the keep step). */
+/** The owner put the reminder in a calendar, per post (ReminderCard). */
 export const reminded = (id: string) => !!read<Record<string, number>>('ap_remind', {})[id]
 export function markReminded(id: string) {
   const all = read<Record<string, number>>('ap_remind', {})

@@ -41,7 +41,7 @@ export function CreateForm({
     setError('')
     try {
       const r = await api<{ id: string; ownerKey: string }>('/p', { body: { name, theme } })
-      rememberOwned(r.id, r.ownerKey, name.trim())
+      rememberOwned(r.id, r.ownerKey, name.trim(), true)
       track('post_created', { theme, placement })
       if (replyTo) {
         await linkReply(replyTo, r.id, r.ownerKey).then(
