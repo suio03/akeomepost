@@ -184,7 +184,9 @@ const Waiting = ({ title, note }: { title: string; note: React.ReactNode }) => (
 type Buy = { what: 'song' | 'both' | 'film'; yen: number }
 
 /** The sheet where the owner pays: the song, the song with its video, or the video of a song already paid for. */
-function PaySheet({ postId, letter, scope, buy, arm, onPaid, onClose }: {
+function PaySheet({ postId, letter, words, scope, buy, arm, onPaid, onClose }: {
+  /** The letter's own words, shown first when one letter is made into a song. */
+  words?: { from: string; body: string }
   postId: string; letter: number; scope: 'all' | 'one'; buy: Buy; arm: string; onPaid: () => void; onClose: () => void
 }) {
   const [paying, setPaying] = useState(false)
@@ -213,6 +215,12 @@ function PaySheet({ postId, letter, scope, buy, arm, onPaid, onClose }: {
         onClose={() => { if (!paying) { track('osong_pay_closed', props); onClose() } }}
       >
         <div className="kinen-offer">
+          {words && (
+            <>
+              <blockquote className="own-words"><p>{words.body}</p><cite>{words.from}さんより</cite></blockquote>
+              <Sample from="one" note="見本の年賀状からつくった歌です" />
+            </>
+          )}
           <ul className="own-points">
             {buy.what !== 'film' && (
               <>
@@ -315,7 +323,7 @@ function PaidSong({ postId, song, scope, state, kicker, hook }: {
 }
 
 /** The sample: a song made the same way, to hear what is being sold before anything is asked. */
-function Sample() {
+function Sample({ from, note = '音が出ます' }: { from: 'finale' | 'card' | 'one'; note?: string }) {
   const audio = useRef<HTMLAudioElement>(null)
   const [on, setOn] = useState(false)
   const heard = useRef(false)
@@ -327,11 +335,11 @@ function Sample() {
         const a = audio.current
         if (!a) return
         if (!a.paused) return a.pause()
-        a.play().then(() => { if (!heard.current) { heard.current = true; track('osong_sample_played') } }, () => {})
+        a.play().then(() => { if (!heard.current) { heard.current = true; track('osong_sample_played', { from }) } }, () => {})
       }}
     >
       <i><PlayIcon on={on} /></i>
-      <span><b>{on ? '見本を流しています' : '見本の歌を聴く'}</b><small>音が出ます</small></span>
+      <span><b>{on ? '見本を流しています' : '見本の歌を聴く'}</b><small>{note}</small></span>
       <audio ref={audio} preload="none" src="/song/sample-special.mp3" onPlay={() => setOn(true)} onPause={() => setOn(false)} onEnded={() => setOn(false)} />
     </button>
   )
@@ -353,7 +361,7 @@ export function SongFinale({ postId, writers, letters, onClose, onGo }: { postId
         <p className="own-finale-from">年賀状をくれたのは</p>
         <ul>{writers.slice(0, 12).map((w) => <li key={w}>{w}</li>)}{writers.length > 12 && <li>ほか{writers.length - 12}人</li>}</ul>
         <p>みんなの言葉を、<b>あなたの名前を歌う1曲</b>に。<br />歌詞は<b>無料</b>で読めます。</p>
-        <Sample />
+        <Sample from="finale" />
         <button type="button" className="btn btn-red" onClick={() => { track('osong_finale_go', { letters }); onGo() }}>歌詞をつくる（無料）</button>
         <button type="button" className="own-text" onClick={() => { track('osong_finale_closed'); onClose() }}>あとで</button>
       </div>
@@ -437,7 +445,7 @@ export function MinnaSongCard({ post, state, go, onSong }: {
           <p className="muted-light">
             年賀状の言葉が、<b>あなたの名前を歌う1曲</b>に。どの歌詞がだれの言葉かも、わかります。
           </p>
-          <Sample />
+          <Sample from="card" />
           <button type="button" className="btn btn-gold" disabled={busy} onClick={() => start('card')}>{busy ? 'はじめています…' : '歌詞をつくる（無料）'}</button>
           <small className="own-note">歌詞を読むまで無料<br />歌にするのは {yenText(state.all)}{state.film > 0 && <>・動画つき {yenText(both)}</>}（税込）</small>
         </>
@@ -534,7 +542,7 @@ export function MinnaSongCard({ post, state, go, onSong }: {
 
 /** この手紙を歌に, under a letter the owner has opened: paid for first, then made. */
 export function LetterSong({ postId, letter, state }: {
-  postId: string; letter: { id: number; from: string }; state: OsongState
+  postId: string; letter: { id: number; from: string; body: string }; state: OsongState
 }) {
   const first = state.songs.find((s) => s.letter === letter.id) ?? null
   const hook = useOwnSong(postId, letter.id, first, 'one')
@@ -557,7 +565,7 @@ export function LetterSong({ postId, letter, state }: {
       {hook.said && <p className="error" role="alert">{hook.said}</p>}
       {sheet && (
         <PaySheet
-          postId={postId} letter={letter.id} scope="one" buy={{ what: 'song', yen: state.one }} arm={state.arm}
+          postId={postId} letter={letter.id} words={letter} scope="one" buy={{ what: 'song', yen: state.one }} arm={state.arm}
           onClose={() => setSheet(false)} onPaid={() => { setSheet(false); void hook.refresh() }}
         />
       )}

@@ -1808,6 +1808,9 @@ a.gift-entry { text-decoration: none; }
 .card-full-x { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: 12px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgba(255, 253, 248, 0.92); color: #1f2433; font-size: 1.5rem; line-height: 1; box-shadow: 0 2px 8px rgba(80, 50, 10, 0.18); cursor: pointer; }
 .card-full-up { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 12px; border: 0; border-radius: 999px; padding: 10px 16px; background: linear-gradient(#ffe08f, var(--kin)); color: #3a2a08; font: 900 0.9rem var(--body); box-shadow: 0 2px 8px rgba(80, 50, 10, 0.25); cursor: pointer; }
 .over-card .modal-back { z-index: 90; }
+/* The sheet below shows no second × while one lies over it */
+body:has(> .over-card) .modal .x { visibility: hidden; }
+body > .over-card .modal .x { visibility: visible; }
 .card-up { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 520px; margin: -8px auto 18px; padding: 10px 14px; text-align: left; background: #fff8e3; color: var(--ink); border: 1.5px solid var(--kin); border-radius: 12px; font: inherit; font-size: 0.86rem; cursor: pointer; }
 .card-up > b { flex: none; padding: 3px 9px; border-radius: 999px; background: var(--kin); color: #3a2a08; font-size: 0.74rem; }
 .card-up > span { flex: 1; min-width: 0; font-weight: 700; }
@@ -2097,6 +2100,11 @@ a.gift-entry { text-decoration: none; }
 .own-points { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; text-align: left; font-size: 0.9rem; color: var(--ink); }
 .own-points li::before { content: '♪ '; color: var(--shu); }
 .own-one { display: grid; gap: 10px; margin: 0 0 12px; }
+/* Room before 次の1通 / 閉じる: owners tapping through their letters hit the offer by mistake */
+.own-one:has(> .own-one-go) { margin-bottom: 28px; }
+.own-words { margin: 0; padding: 12px 14px; border-left: 4px solid var(--kin); border-radius: 10px; background: #fff4dc; color: var(--ink); text-align: left; }
+.own-words p { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; line-height: 1.6; overflow-wrap: anywhere; }
+.own-words cite { display: block; margin-top: 4px; font-style: normal; font-size: 0.78rem; color: var(--muted); text-align: right; }
 .own-one-go { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 2px solid var(--line); border-radius: 14px; background: #fffdf6; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .own-one-go > span:first-child { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--kin); color: #3a2a08; font-weight: 900; }
 .own-one-go > span:nth-child(2) { flex: 1; display: grid; min-width: 0; }
@@ -2164,7 +2172,7 @@ a.gift-entry { text-decoration: none; }
 .own-filmsample video { width: 120px; aspect-ratio: 9 / 16; border-radius: 12px; background: #000; display: block; }
 .own-filmsample figcaption { font-size: 13px; line-height: 1.7; color: rgba(255, 255, 255, .82); }
 .own-filmsample figcaption b { color: #fff; font-size: 14px; }
-.own-finale .own-sample { background: #fff4dc; border-color: var(--line); color: var(--ink); }
+.own-finale .own-sample, .kinen-offer .own-sample { background: #fff4dc; border-color: var(--line); color: var(--ink); }
 
 /* The song card on a phone */
 .own-card { margin-top: 18px; }
