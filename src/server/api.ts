@@ -1401,10 +1401,17 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     return json({ letter: { id: l.id, from: l.from_name, sticker: l.sticker, greet: l.greet, tone: l.tone, design: l.design, body: l.body, image: imageVersion(l.image), song, omamori } })
   }
 
-  // POST /api/p/:id/settings — the owner stops or reopens new letters (`closed`), changes the post's look (`theme`), writes the wish (`wish`), or takes a character off the board (`dropKanji`).
+  // POST /api/p/:id/settings — the owner stops or reopens new letters (`closed`), changes the post's look (`theme`) or its name (`name`), writes the wish (`wish`), or takes a character off the board (`dropKanji`).
   if (rest === '/settings' && req.method === 'POST') {
     if (!isOwner) return fail('forbidden', 403)
     if ('closed' in body) await env.DB.prepare('UPDATE posts SET closed = ? WHERE id = ?').bind(body.closed ? 1 : 0, id).run()
+    // A new name, under the same rules as a new post's.
+    if ('name' in body) {
+      const name = clean(body.name, LIMITS.name)
+      if (!name) return fail('name_required')
+      if (hasContactOrLink(name)) return fail('no_links')
+      await env.DB.prepare('UPDATE posts SET name = ? WHERE id = ?').bind(name, id).run()
+    }
     // A new look: the four open to all at any time, the others once enough letters have arrived.
     if ('theme' in body) {
       const needs = themeNeeds(body.theme)

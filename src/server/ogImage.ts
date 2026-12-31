@@ -1,7 +1,7 @@
 // GET /p/<id>/og.png — the post's own share-preview picture (1200×630) for X and LINE link cards:
 // the post's name, its colours and how many letters came, never a letter's sender or words.
 // Drawn as SVG and turned into PNG with resvg (WASM). The font (Zen Maru Gothic Black, OFL) is a static asset, loaded once per isolate.
-// The URL carries the letter count and phase, so the picture is cached for good and a new count gets a new URL.
+// The URL carries the letter count, the phase and a mark of the name, so the picture is cached for good and a new count or name gets a new URL.
 import { Resvg, initWasm } from '@resvg/resvg-wasm'
 import wasm from '@resvg/resvg-wasm/index_bg.wasm'
 import { etoOf, isUnlocked, matsuEnd } from '../lib/shared'
@@ -104,6 +104,13 @@ function svg(p: { name: string; theme: string; season: number; count: number; ph
 </svg>`
 }
 
+/** A short mark of the post's name for the picture's URL (FNV-1a): the owner can change the name. */
+export function ogName(name: string) {
+  let h = 0x811c9dc5
+  for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 0x01000193)
+  return (h >>> 0).toString(36)
+}
+
 export async function ogImage(env: Env, id: string, url: URL, ctx: ExecutionContext) {
   if (!/^[a-z0-9]{8}$/.test(id)) return new Response('Not found', { status: 404 })
   const cache = (caches as unknown as { default: Cache }).default
@@ -127,8 +134,8 @@ export async function ogImage(env: Env, id: string, url: URL, ctx: ExecutionCont
     const png = new Resvg(svg({ ...post, count, phase: ogPhase(post.season) }), {
       font: { fontBuffers: [fontData], defaultFontFamily: 'Zen Maru Gothic', loadSystemFonts: false },
     }).render().asPng()
-    // Only a URL that names the current count and phase is cached for long; an old one is served briefly.
-    const current = url.searchParams.get('n') === String(count) && url.searchParams.get('t') === ogPhase(post.season)
+    // Only a URL that names the current count, phase and name is cached for long; an old one is served briefly.
+    const current = url.searchParams.get('n') === String(count) && url.searchParams.get('t') === ogPhase(post.season) && url.searchParams.get('h') === ogName(post.name)
     const res = new Response(png as Uint8Array<ArrayBuffer>, {
       headers: { 'content-type': 'image/png', 'cache-control': current ? 'public, max-age=31536000, immutable' : 'public, max-age=300' },
     })

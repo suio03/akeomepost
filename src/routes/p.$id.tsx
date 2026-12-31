@@ -96,6 +96,7 @@ type Modal =
   | { kind: 'ownerlink' }
   | { kind: 'notowner' }
   | { kind: 'look' }
+  | { kind: 'rename'; from: string }
   | { kind: 'qa' }
   | { kind: 'reward'; id: string }
   | { kind: 'send'; n: 1 | 2 }
@@ -675,7 +676,16 @@ function PostPage() {
             {ask && owner && <span className="ask-face" aria-hidden="true">{[...owner][0]}</span>}
             {post.isOwner ? 'あなたのあけおめポスト' : ask && owner ? `${owner}から、年賀状のおねがい` : `${post.season}年 ${etoOf(post.season)}年の年賀状`}
           </div>
-          <h1>{post.name}</h1>
+          <h1>
+            {post.name}
+            {post.isOwner && (
+              <button type="button" className="rename-pen" aria-label="ポストの名前を変える" title="ポストの名前を変える" onClick={() => setModal({ kind: 'rename', from: 'head' })}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M17 3a2.85 2.85 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+                </svg>
+              </button>
+            )}
+          </h1>
           {post.gacha && <GachaShelf shelf={post.gacha.shelf} owner={post.isOwner} />}
           {!lean && <p>
             {post.isOwner
@@ -960,7 +970,7 @@ function PostPage() {
             <SharePanel post={post} who="owner" flash={flash} pic={pic} igFirst={igFirst} onStory={() => setModal({ kind: 'story', from: 'owner' })} onDm={(copied) => setModal({ kind: 'dm', copied })} />
           </div>
         )}
-        {post.isOwner && <OwnerTools post={post} flash={flash} reload={load} onLink={() => askOwnerLink('tools')} onLook={() => setModal({ kind: 'look' })} />}
+        {post.isOwner && <OwnerTools post={post} flash={flash} reload={load} onLink={() => askOwnerLink('tools')} onLook={() => setModal({ kind: 'look' })} onRename={() => setModal({ kind: 'rename', from: 'tools' })} />}
 
         {/* An owner in another app or browser is a visitor here: three wrote to the Q&A that their own post took them for someone else (2026-12-29). */}
         {!post.isOwner && !ownerKey(post.id) && (
@@ -1039,6 +1049,9 @@ function PostPage() {
         <Sheet title="質問・アイデア" onClose={() => setModal(null)}>
           <Questions from="post" />
         </Sheet>
+      )}
+      {modal?.kind === 'rename' && (
+        <RenameSheet post={post} from={modal.from} onClose={() => setModal(null)} onSaved={() => { setModal(null); flash('ポストの名前を変えました'); load() }} />
       )}
       {modal?.kind === 'look' && (
         <Sheet title="ポストの着せかえ" onClose={() => setModal(null)}>
@@ -2611,7 +2624,39 @@ function InAppNotice({ app, id, onLink }: { app: Exclude<InApp, null>; id: strin
   )
 }
 
-function OwnerTools({ post, flash, reload, onLink, onLook }: { post: Post; flash: (t: string) => void; reload: () => void; onLink: () => void; onLook: () => void }) {
+/** The owner gives the post another name. The link and the letters stay as they are. */
+function RenameSheet({ post, from, onClose, onSaved }: { post: Post; from: string; onClose: () => void; onSaved: () => void }) {
+  const [name, setName] = useState(post.name)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => { track('rename_opened', { from }) }, [])
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (name.trim() === post.name) return onClose()
+    setBusy(true)
+    setError('')
+    try {
+      await api(`/p/${post.id}/settings`, { body: { k: ownerKey(post.id), name } })
+      track('post_renamed', { from })
+      onSaved()
+    } catch (err) {
+      setError(errorText(err))
+      setBusy(false)
+    }
+  }
+  return (
+    <Sheet title="ポストの名前を変える" onClose={onClose}>
+      <form className="ask-name" onSubmit={submit}>
+        <p>リンクも、届いた年賀状も、そのままです。友だちにも新しい名前で見えます。</p>
+        <input autoFocus value={name} maxLength={LIMITS.name} onChange={(e) => setName(e.target.value)} placeholder="例：ゆいのあけおめポスト" aria-label="ポストの名前" autoComplete="off" enterKeyHint="done" />
+        <button className="btn btn-red" disabled={busy || !name.trim()}>{busy ? '変えています…' : 'この名前にする'}</button>
+        {error && <p className="error" role="alert">{error}</p>}
+      </form>
+    </Sheet>
+  )
+}
+
+function OwnerTools({ post, flash, reload, onLink, onLook, onRename }: { post: Post; flash: (t: string) => void; reload: () => void; onLink: () => void; onLook: () => void; onRename: () => void }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const k = ownerKey(post.id)!
   const hasLetters = post.letters.some((l) => l.opened)
@@ -2629,6 +2674,9 @@ function OwnerTools({ post, flash, reload, onLink, onLook }: { post: Post; flash
       <details className="owner-more">
         <summary>ポストの設定</summary>
         <div className="row">
+          <button className="btn btn-ghost btn-small" onClick={onRename}>
+            名前を変える
+          </button>
           <button className="btn btn-ghost btn-small" onClick={onLook}>
             着せかえ
           </button>
