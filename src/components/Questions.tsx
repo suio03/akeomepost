@@ -12,6 +12,10 @@ const ERRORS: Record<string, string> = {
   not_found: '返信先が見つかりませんでした。ページを再読み込みしてください。',
 }
 
+/** Threads shown at first, and added by each tap on もっと見る: 31 of them took 15,700 px on a phone (2026-12-31). */
+const FIRST = 3
+const MORE = 10
+
 function ago(at: number, now: number) {
   const m = Math.floor((now - at) / 60000)
   if (m < 1) return 'たった今'
@@ -33,6 +37,7 @@ export function Questions({ from = 'home' }: { from?: 'home' | 'post' | 'letter'
   const [items, setItems] = useState<Item[] | null>(null)
   const [total, setTotal] = useState(0)
   const [replyTo, setReplyTo] = useState<number | null>(null)
+  const [show, setShow] = useState(FIRST)
   const now = Date.now()
 
   useEffect(() => {
@@ -44,6 +49,8 @@ export function Questions({ from = 'home' }: { from?: 'home' | 'post' | 'letter'
   const added = (it: Item) => {
     setItems((xs) => [...(xs ?? []), it])
     setTotal((n) => n + 1)
+    // A new question goes on top without pushing out one that was on screen.
+    if (it.parent === null) setShow((n) => n + 1)
     setReplyTo(null)
   }
   const threads = (items ?? []).filter((x) => x.parent === null).sort((a, b) => b.at - a.at)
@@ -56,7 +63,7 @@ export function Questions({ from = 'home' }: { from?: 'home' | 'post' | 'letter'
         <p className="qa-empty">まだ質問はありません。最初のひとつをどうぞ。</p>
       ) : (
         <ol className="qa-list">
-          {threads.map((q) => (
+          {threads.slice(0, show).map((q) => (
             <li key={q.id} className="qa-thread">
               <Entry it={q} now={now} onReply={() => setReplyTo(replyTo === q.id ? null : q.id)} />
               {(replies(q.id).length > 0 || replyTo === q.id) && (
@@ -76,6 +83,11 @@ export function Questions({ from = 'home' }: { from?: 'home' | 'post' | 'letter'
             </li>
           ))}
         </ol>
+      )}
+      {threads.length > show && (
+        <button type="button" className="btn btn-ghost btn-small qa-more" onClick={() => { track('qa_more', { from, shown: show }); setShow(show + MORE) }}>
+          もっと見る（あと{threads.length - show}件）
+        </button>
       )}
     </>
   )
