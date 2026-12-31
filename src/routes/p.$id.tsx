@@ -735,6 +735,15 @@ function PostPage() {
           />
         )}
 
+        {/* After New Year an owner in another app or browser sees a stranger's page and can't open a thing. Not for who wrote here. */}
+        {unlocked && !post.isOwner && !peeking && !post.myLetter && !giftKey && count > 0 && (
+          <WrongAppNotice
+            id={post.id} app={inApp}
+            onAsk={asideKey(post.id) ? () => setAsk({ k: asideKey(post.id)!, from: 'help' }) : null}
+            onMore={() => { track('owner_help_opened', { app: inApp ?? 'browser', from: 'notice' }); setModal({ kind: 'notowner' }) }}
+          />
+        )}
+
         {giftKey && post.gift && !post.gift.waiting && !post.gift.mine && !post.isOwner && (
           <div className="notice">
             <h2>この年賀状は受け取りずみです</h2>
@@ -2619,6 +2628,41 @@ function InAppNotice({ app, id, onLink }: { app: Exclude<InApp, null>; id: strin
         <button type="button" className="btn-link" onClick={onLink}>
           自分用のリンクを保存
         </button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * A visitor after New Year who may be the owner in the wrong app: the first questions after midnight were all "I can't
+ * open my cards" (2027-01-01). Says which app to use, by the one they are in. `onAsk`: this browser holds the owner key
+ * of someone who said they were a friend, so one tap brings the question back.
+ */
+function WrongAppNotice({ id, app, onAsk, onMore }: { id: string; app: InApp; onAsk: (() => void) | null; onMore: () => void }) {
+  const kind = onAsk ? 'aside' : 'app'
+  useEffect(() => track('wrong_app_shown', { app: app ?? 'browser', kind }), [id])
+  return (
+    <div className="notice wrong-app">
+      <h2>このポストをつくった方へ</h2>
+      {onAsk ? (
+        <p>「友だち」をえらんだため、いまは友だちの画面です。つくった本人なら、下のボタンから年賀状を開けられます。</p>
+      ) : (
+        <>
+          <p>年賀状は、<b>ポストをつくったときのアプリ</b>で開くと読めます。いまは<b>{app ? IN_APP_NAME[app] : 'SafariやChromeなど'}</b>で開いています。</p>
+          <ul>
+            {app !== 'line' && <li><b>LINEでつくった</b>：LINEのトークに送ったリンクをタップ</li>}
+            {app !== 'instagram' && <li><b>Instagramでつくった</b>：Instagramの中でリンクをタップ</li>}
+            {app && <li><b>SafariやChromeでつくった</b>：{app === 'line' ? '下のボタンをタップ' : 'そのアプリでこのページを開く'}</li>}
+          </ul>
+        </>
+      )}
+      <div className="row">
+        {onAsk ? (
+          <button type="button" className="btn btn-gold btn-small" onClick={() => { track('wrong_app_ask'); onAsk() }}>つくった本人です</button>
+        ) : app === 'line' && (
+          <a className="btn btn-gold btn-small" href={externalUrl(`${SITE_URL}/p/${id}`)} onClick={() => track('owner_help_out', { from: 'notice' })}>SafariやChromeで開く</a>
+        )}
+        <button type="button" className="btn-link" onClick={onMore}>くわしく見る</button>
       </div>
     </div>
   )
