@@ -1,3 +1,4 @@
+import { waitUntil } from 'cloudflare:workers'
 import Anthropic from '@anthropic-ai/sdk'
 import { OSONG, SONG, SPECIAL, songStyle } from '../lib/shared'
 import { advanceFilm, type FilmEnv } from './film'
@@ -127,8 +128,17 @@ const wordsPerDay = (env: OsongEnv) => {
   return Number.isInteger(n) && n >= 0 ? n : OSONG.wordsPerDay
 }
 
-/** Moves a song one step on and returns the row as it then stands. `to`: the owner's name, as sung. */
-export async function advanceOsong(env: OsongEnv, post: string, letter: number, to: string): Promise<OsongRow | null> {
+/**
+ * Moves a song one step on and returns the row as it then stands. `to`: the owner's name, as sung. The step is finished
+ * even when the owner leaves the page meanwhile (the words take about 15 seconds): Cloudflare gives it 30 seconds more.
+ */
+export function advanceOsong(env: OsongEnv, post: string, letter: number, to: string): Promise<OsongRow | null> {
+  const step = stepOsong(env, post, letter, to)
+  waitUntil(step.catch(() => {}))
+  return step
+}
+
+async function stepOsong(env: OsongEnv, post: string, letter: number, to: string): Promise<OsongRow | null> {
   const row = await osongOf(env, post, letter)
   if (!row || !songOn(env)) return row
   const now = Date.now()
