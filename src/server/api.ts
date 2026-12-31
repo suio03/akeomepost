@@ -1,18 +1,22 @@
 import { waitUntil } from 'cloudflare:workers'
 import { earlyQuote,
-  IDLE_DAYS, LIMITS, OMAMORI, PASS, SONG, SPECIAL, clean, GACHA, cardLines, cleanBody, hasContactOrLink, isKanji, isDesign, isGreet, isReportReason, isSticker, isTheme, isTone, isUnlocked, omamoriKind, omamoriCode, omamoriGradeById, songStyle, themeNeeds, seasonEnd, seasonFor, unlockAt,
+  IDLE_DAYS, LIMITS, OMAMORI, OSONG, PASS, SONG, SPECIAL, osongQuote, clean, GACHA, cardLines, cleanBody, hasContactOrLink, isKanji, isDesign, isGreet, isReportReason, isSticker, isTheme, isTone, isUnlocked, omamoriKind, omamoriCode, omamoriGradeById, songStyle, themeNeeds, seasonEnd, seasonFor, unlockAt,
 } from '../lib/shared'
 import { sniff, stripMetadata } from './image'
 import { createPassOrder, finishPassOrder, paySetup, type PayEnv } from './paypal'
+import { albumCheckout, albumPayment, albumSale, scanText, webhookOrder, yenToCents, type WaffoEnv } from './waffo'
+import { WAFFO_SONG_PRODUCTS } from './waffo-ids'
 import { advanceSong, dropSongs, ownerSong, songAudio, songOn, writerSong, type SongRow } from './song'
 import { gachaOf, ownerGacha, pull, shelfOf, type GachaRow } from './gacha'
+import { advanceOsong, creditsOf, dropOsongs, osongAudio, osongOf, osongPicks, osongTimes, ownerOsong, type OsongRow } from './osong'
+import { filmFailed, filmFile, filmJob, filmOn, filmOutput, type FilmEnv } from './film'
 import { advanceSpecial, keepLines, ownerSpecial, pickedLetters, picksOf, specialOf, type SpecialRow } from './special'
 
 /**
  * PAY: how 記念切手 are paid for. Unset: not on sale. 'paypal': through PayPal (src/server/paypal.ts; PAYPAL_ENV says
  * sandbox or live). 'test': a button that pays nothing, for trying the flow on a developer's machine.
  */
-type Env = { DB: D1Database; IP_SALT: string; IMAGES: R2Bucket; PAY?: string; KIE_API_KEY?: string; ANTHROPIC_API_KEY?: string } & PayEnv
+type Env = { DB: D1Database; IP_SALT: string; IMAGES: R2Bucket; PAY?: string; KIE_API_KEY?: string; ANTHROPIC_API_KEY?: string; OSONG?: string; SONG_RUNS?: string } & PayEnv & WaffoEnv & FilmEnv
 type Post = {
   id: string; owner_hash: string; name: string; theme: string; season: number
   closed: number; hidden: number; created_at: number; wish: string | null
@@ -96,7 +100,7 @@ function charmYen(grade: string, price: unknown) {
  * 2026-12-27, arrived with neither and was counted as a visitor of its own).
  * Never throws or delays the answer. The page sends `pass_paid` with no amount; it must not send `purchase` too.
  */
-function sendRevenue(req: Request, yen: number, props: Record<string, string>, vid?: unknown) {
+function sendRevenue(req: Request, yen: number | string, props: Record<string, string>, vid?: unknown, currency = 'JPY') {
   const raw = (req.headers.get('cookie') ?? '').match(/(?:^|;\s*)rc_vid=([^;]*)/)?.[1]
   let v = typeof vid === 'string' ? vid : ''
   if (!v) {
@@ -118,7 +122,7 @@ function sendRevenue(req: Request, yen: number, props: Record<string, string>, v
       domain: 'akeomepost.com',
       url: 'https://akeomepost.com/checkout/success',
       ...(/^[A-Za-z0-9_-]{8,64}$/.test(v) ? { v } : {}),
-      revenue: { amount: String(yen), currency: 'JPY' },
+      revenue: { amount: String(yen), currency },
       props,
     }),
   })
@@ -129,6 +133,57 @@ function sendRevenue(req: Request, yen: number, props: Record<string, string>, v
   try {
     waitUntil(send)
   } catch {}
+}
+
+/**
+ * 年賀状アルバム: asks Waffo where our order stands and writes it down. Safe to call again, from the buyer's return and
+ * from Waffo's webhook alike: the money is reported once, by whichever comes first. True when the order is paid.
+ */
+async function settleAlbum(req: Request, env: Env, order: string) {
+  const row = await env.DB.prepare('SELECT post_id, cents, status, vid FROM album_orders WHERE id = ?').bind(order).first<{ post_id: string; cents: number; status: string; vid: string | null }>()
+  if (!row) return false
+  const at = await albumPayment(env, order)
+  if (!at) return row.status === 'paid'
+  const done = await env.DB.prepare('UPDATE album_orders SET status = ?, payment = ?, updated_at = ? WHERE id = ? AND status != ?')
+    .bind(at.status, at.payment, Date.now(), order, at.status).run()
+  if (done.meta.changes && at.status === 'paid' && row.status === 'created' && env.WAFFO_MODE === 'live') {
+    sendRevenue(req, (row.cents / 100).toFixed(2), { item: 'album', provider: 'waffo' }, row.vid ?? '', 'USD')
+  }
+  return at.status === 'paid'
+}
+
+/**
+ * The owner's songs: asks Waffo where our order stands and, the first time it is paid, gives what was bought (the
+ * song is then made at the page's next look, or here by the caller). Safe to call again, from the buyer's return and
+ * from Waffo's webhook alike. Answers the order's post and letter when it is paid, else null.
+ */
+async function settleOsong(req: Request, env: Env, order: string) {
+  type Row = { post_id: string; letter_id: number; item: 'osong' | 'osong+film' | 'film'; yen: number; film_yen: number | null; cents: number; arm: string | null; status: string; vid: string | null }
+  const row = await env.DB.prepare('SELECT post_id, letter_id, item, yen, film_yen, cents, arm, status, vid FROM osong_orders WHERE id = ?').bind(order).first<Row>()
+  if (!row) return null
+  const at = row.status === 'paid' ? null : await albumPayment(env, order)
+  const paid = { post: row.post_id, letter: row.letter_id }
+  if (!at) return row.status === 'paid' ? paid : null
+  const now = Date.now()
+  const done = await env.DB.prepare('UPDATE osong_orders SET status = ?, payment = ?, updated_at = ? WHERE id = ? AND status != ?')
+    .bind(at.status, at.payment, now, order, at.status).run()
+  if (at.status !== 'paid') return null
+  if (!done.meta.changes || row.status !== 'created') return paid
+  const film = row.item === 'osong+film'
+  await env.DB.batch(row.item === 'film'
+    ? [env.DB.prepare("UPDATE osongs SET film = 1, film_yen = ?, fstate = 'queued', updated_at = ? WHERE post_id = ? AND letter_id = 0 AND paid = 1 AND film = 0").bind(row.yen, now, row.post_id)]
+    : [
+      // この手紙を歌に has no row until it is paid for.
+      env.DB.prepare("INSERT OR IGNORE INTO osongs (post_id, letter_id, make, created_at, updated_at) VALUES (?,?,'queued',?,?)").bind(row.post_id, row.letter_id, now, now),
+      env.DB.prepare(
+        `UPDATE osongs SET paid = 1, paid_at = ?, yen = ?, share = ?, film = ?, film_yen = ?, fstate = ?, make = CASE WHEN make IN ('words', 'failed') THEN 'queued' ELSE make END, updated_at = ?
+         WHERE post_id = ? AND letter_id = ? AND paid = 0`,
+      ).bind(now, row.yen - (film ? row.film_yen ?? 0 : 0), randomId(16), film ? 1 : 0, film ? row.film_yen : null, film ? 'queued' : '', now, row.post_id, row.letter_id),
+    ])
+  if (env.WAFFO_MODE === 'live') {
+    sendRevenue(req, (row.cents / 100).toFixed(2), { item: row.item, scope: row.letter_id ? 'one' : 'all', arm: row.arm ?? '', yen: String(row.yen), provider: 'waffo' }, row.vid ?? '', 'USD')
+  }
+  return paid
 }
 
 const LETTERS_SQL = `SELECT l.id, l.from_name, l.sticker, l.greet, l.tone, l.design, l.body, l.writer_hash, l.opened_at, l.image,
@@ -163,6 +218,8 @@ async function readView(env: Env, id: string, writerHash: string | null, owner: 
     owner && writerHash
       ? q('SELECT post_id FROM letters WHERE writer_hash = ? AND post_id IN (SELECT reply_post FROM letters WHERE post_id = ? AND reply_post IS NOT NULL)', writerHash, id)
       : none,
+    owner ? q("SELECT 1 FROM album_orders WHERE post_id = ? AND status = 'paid' LIMIT 1", id) : none,
+    owner ? q('SELECT * FROM osongs WHERE post_id = ?', id) : none,
   ])
   const rows = <T>(i: number) => r[i].results as T[]
   return {
@@ -177,6 +234,8 @@ async function readView(env: Env, id: string, writerHash: string | null, owner: 
     gacha: rows<GachaRow>(8)[0] ?? null,
     early: rows<{ letter_id: number }>(9),
     replied: rows<{ post_id: string }>(10),
+    album: rows(11).length > 0,
+    osongs: rows<OsongRow>(12),
   }
 }
 
@@ -184,6 +243,15 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   const path = url.pathname.replace(/^\/api/, '')
   const ip = req.headers.get('cf-connecting-ip') || '0'
   const ipHash = (await sha(`${env.IP_SALT}:${ip}`)).slice(0, 24)
+  // POST /api/waffo/webhook — Waffo says an order changed (paid, refunded): the order is read back from Waffo, so the
+  // event's own word is not taken. Answers 200 to events of the merchant's other stores, so Waffo does not resend them.
+  if (path === '/waffo/webhook' && req.method === 'POST') {
+    const order = webhookOrder(await req.text(), req.headers.get('x-waffo-signature'))
+    if (order === null) return fail('signature', 401)
+    if (order.startsWith('song-')) await settleOsong(req, env, order)
+    else if (order) await settleAlbum(req, env, order)
+    return json({ ok: true })
+  }
   let body: Record<string, unknown> = {}
   // Picture uploads send the file itself as the body, with keys in the query string.
   const raw = req.method === 'PUT'
@@ -299,6 +367,9 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   const earlySale = false as boolean
   const gachaSale = false
   const specialSale = false
+  // The owner's songs after New Year (みんなからの歌, この手紙を歌に): on where OSONG is 'on', Waffo's key and YEN_PER_USD are set, and the song makers' keys are.
+  const osongSale = env.OSONG === 'on' && yenToCents(env, OSONG.one) !== null && songOn(env) && unlocked
+  const quote = osongQuote(post.owner_hash)
   /** 早めに読む: what the owner bought. `all`: every letter of the post; `ids`: letters bought one by one. */
   const earlyOf = async () => {
     const r = await env.DB.prepare('SELECT letter_id FROM early WHERE post_id = ?').bind(id).all<{ letter_id: number }>()
@@ -378,6 +449,12 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
         ? { sale: earlySale && !post.gift_hash && !early.all, ...earlyQuote(post.owner_hash, early.ids.length), hasAll: early.all, singles: early.ids.length }
         : null,
       gift: post.gift_writer ? { waiting: !!post.gift_hash, mine: writerHash === post.gift_writer } : null,
+      // 年賀状アルバム, for the owner: whether saving and printing is paid for, and its price where it is sold (null: free).
+      album: isOwner ? { paid: v.album, sale: albumSale(env) } : undefined,
+      // The owner's songs: on sale here (the prices and the experiment's arm) and the songs made so far, or null.
+      osong: isOwner && (osongSale || v.osongs.length)
+        ? { sale: osongSale, arm: quote.arm, all: quote.all, one: quote.one, film: filmOn(env) ? quote.film : 0, songs: v.osongs.map((r) => ownerOsong(r, new Map(list.map((l) => [l.id, l.from_name])))) }
+        : undefined,
       letters: list.map((l) => ({
         id: l.id,
         from: l.from_name,
@@ -663,6 +740,39 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     return json({ got, shelf, mine: { ...ownerGacha(await gachaOf(env, id), n, shelf), sale: gachaSale } })
   }
 
+  // POST /api/p/:id/album/order — the owner starts paying for the album (saving and printing): opens Waffo's pay page
+  // and answers with its address. `back`: the album page's path the buyer returns to.
+  if (rest === '/album/order' && req.method === 'POST') {
+    if (!isOwner) return fail('forbidden', 403)
+    const sale = albumSale(env)
+    if (!sale) return fail('not_found', 404)
+    const paid = await env.DB.prepare("SELECT 1 FROM album_orders WHERE post_id = ? AND status = 'paid' LIMIT 1").bind(id).first()
+    if (paid) return json({ paid: true })
+    const tries = await env.DB.prepare('SELECT SUM(post_id = ?1) p, COUNT(*) ip FROM album_orders WHERE created_at > ?3 AND (post_id = ?1 OR ip_hash = ?2)')
+      .bind(id, ipHash, dayAgo()).first<{ p: number | null; ip: number }>()
+    if ((tries?.p ?? 0) >= LIMITS.payTriesPerWriterPerDay || (tries?.ip ?? 0) >= LIMITS.payTriesPerIpPerDay) return fail('pay_limit', 429)
+    const order = `album-${randomId(20)}`
+    const now = Date.now()
+    const vid = typeof body.v === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(body.v) ? body.v : null
+    await env.DB.prepare('INSERT INTO album_orders (id, post_id, cents, status, vid, ip_hash, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
+      .bind(order, id, sale.cents, 'created', vid, ipHash, now, now).run()
+    const checkout = await albumCheckout(env, {
+      order, post: id, cents: sale.cents, country: req.headers.get('cf-ipcountry') ?? '',
+      // The owner's key is not sent to Waffo: the page the buyer returns to finds it in the browser.
+      returnUrl: `${url.origin}/p/${id}/album?order=${order}`,
+    })
+    return json({ url: checkout })
+  }
+
+  // POST /api/p/:id/album/finish — the buyer is back from Waffo's page: is the order paid? Needs no owner key (the
+  // buyer may return in another browser than the one that holds it), and gives nothing away but that.
+  if (rest === '/album/finish' && req.method === 'POST') {
+    if (typeof body.order !== 'string' || !/^album-[a-z0-9]{20}$/.test(body.order)) return fail('bad_order')
+    const row = await env.DB.prepare('SELECT post_id FROM album_orders WHERE id = ?').bind(body.order).first<{ post_id: string }>()
+    if (row?.post_id !== id) return fail('not_found', 404)
+    return json({ paid: await settleAlbum(req, env, body.order) })
+  }
+
   // POST /api/p/:id/early/order — the owner starts paying to read before New Year: one letter (`letter`: its id) or all ('all').
   if (rest === '/early/order' && req.method === 'POST') {
     if (!isOwner) return fail('forbidden', 403)
@@ -776,6 +886,187 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     await env.DB.prepare("UPDATE pass_orders SET status = 'failed', reason = ?, updated_at = ? WHERE order_id = ? AND status = 'created'")
       .bind(done.reason.slice(0, 60), now, body.order).run()
     return json({ status: 'failed', reason: done.reason })
+  }
+
+  // The video's container and its film page (film.ts). The key in the address is the job's own and is all that opens these.
+  const fm = rest.match(/^\/film\/([a-z0-9]{18})\/(song|data|video|failed)$/)
+  if (fm) {
+    const row = await filmJob(env, id, fm[1])
+    if (!row) return fail('not_found', 404)
+    if (fm[2] === 'song' && req.method === 'GET') return (row.track && await songAudio(env, req, row.track)) || fail('not_found', 404)
+    if (fm[2] === 'video' && req.method === 'PUT') return (await filmOutput(env, row, req)) ? json({ ok: true }) : fail('bad_state', 409)
+    if (fm[2] === 'failed' && req.method === 'POST') {
+      await filmFailed(env, row, typeof body.reason === 'string' ? body.reason : '')
+      return json({ ok: true })
+    }
+    if (fm[2] === 'data' && req.method === 'GET') {
+      // What the film shows: each sung line with its second, and the card of the letter it came from.
+      const all = await letters()
+      const cards = osongPicks(row).map((x) => all.find((l) => l.id === x)).filter((l): l is Letter => !!l)
+      const flat = (x: string) => x.replace(/\s+/g, '')
+      const from = new Map(creditsOf(row).map((c) => [flat(c.line), cards.findIndex((l) => l.id === c.letter)]))
+      let lines = osongTimes(row)
+      if (!lines.length) {
+        // No times from the maker: the lines are spread evenly over the song, after a short opening.
+        const sung = (row.lyrics ?? '').split('\n').map((x) => x.trim()).filter((x) => x && !/^\[.*\]$/.test(x))
+        const secs = row.secs ?? 90
+        lines = sung.map((line, i) => ({ t: Math.round((secs * 0.1 + (secs * 0.8 * i) / Math.max(1, sung.length)) * 100) / 100, line }))
+      }
+      return json({
+        name: post.name, to: ownerCall, theme: post.theme, season: post.season, title: row.title, secs: row.secs, anon: !!row.fanon,
+        lines: lines.map((l) => ({ t: l.t, line: l.line, card: from.get(flat(l.line)) ?? -1 })),
+        cards: cards.map((l) => ({ from: l.from_name, sticker: l.sticker, greet: l.greet, tone: l.tone, design: l.design })),
+      })
+    }
+    return fail('not_found', 404)
+  }
+
+  // The owner's songs after New Year. `letter`: 0 for みんなからの歌, otherwise the letter of この手紙を歌に.
+  if (rest.startsWith('/osong')) {
+    const lid = Number(req.method === 'GET' ? url.searchParams.get('letter') ?? 0 : body.letter ?? 0)
+    if (!Number.isInteger(lid) || lid < 0) return fail('bad_letter')
+    const names = async () => new Map((await letters()).map((l) => [l.id, l.from_name]))
+    const shared = (t: string) =>
+      /^[a-z0-9]{16}$/.test(t) ? env.DB.prepare('SELECT * FROM osongs WHERE post_id = ? AND share = ? AND paid = 1').bind(id, t).first<OsongRow>() : null
+
+    // GET /api/p/:id/osong/shared?t= — the song as a friend with its address hears it, without the owner's key.
+    if (rest === '/osong/shared' && req.method === 'GET') {
+      const row = await shared(url.searchParams.get('t') ?? '')
+      if (!row || row.make !== 'done') return fail('not_found', 404)
+      const o = ownerOsong(row, await names())
+      return json({ name: post.name, to: ownerCall, letter: row.letter_id, title: o.title, words: o.words, credits: o.credits, v: o.v, film: o.film?.v ?? null })
+    }
+    // GET /api/p/:id/osong/audio, /osong/film — the paid song's file and its video's. With the owner's key (`dl`: as a
+    // download), or with a friend's address (`t`).
+    if ((rest === '/osong/audio' || rest === '/osong/film') && req.method === 'GET') {
+      const t = url.searchParams.get('t') ?? ''
+      if (!t && !isOwner) return fail('forbidden', 403)
+      const row = t ? await shared(t) : await osongOf(env, id, lid)
+      if (!row) return fail('not_found', 404)
+      const name = !t && url.searchParams.get('dl') === '1' ? (row.title ?? 'song') : undefined
+      return (await (rest === '/osong/film' ? filmFile(env, req, row, name) : osongAudio(env, req, row, name))) ?? fail('not_found', 404)
+    }
+    // POST /api/p/:id/osong/finish — the buyer is back from Waffo's page: is the order paid? Needs no owner key (the
+    // return may open in another browser than the one that holds it): the order's id is the proof. The music starts
+    // here rather than at the page's next look.
+    if (rest === '/osong/finish' && req.method === 'POST') {
+      if (typeof body.order !== 'string' || !/^song-[a-z0-9]{20}$/.test(body.order)) return fail('bad_order')
+      const own = await env.DB.prepare('SELECT post_id FROM osong_orders WHERE id = ?').bind(body.order).first<{ post_id: string }>()
+      if (own?.post_id !== id) return fail('bad_order')
+      const paid = await settleOsong(req, env, body.order)
+      if (paid) await advanceOsong(env, id, paid.letter, ownerCall)
+      return json({ paid: !!paid, letter: paid?.letter ?? null })
+    }
+    if (!isOwner) return fail('forbidden', 403)
+
+    // GET /api/p/:id/osong?letter= — the song as it stands. Asking moves it on (the page asks every few seconds while it is made).
+    if (rest === '/osong' && req.method === 'GET') {
+      const row = await advanceOsong(env, id, lid, ownerCall)
+      if (!row) return fail('not_found', 404)
+      return json({ song: ownerOsong(row, await names()) })
+    }
+
+    // POST /api/p/:id/osong/make — みんなからの歌: the owner has its words written, before any payment, from `picks`
+    // (opened letters, OSONG.pickMin to pickMax; chosen here when none are sent). `rewrite`: written again, from these picks or the same, while unpaid
+    // (OSONG.rewrites times). `again`: what failed is tried again (a paid song of either kind too).
+    if (rest === '/osong/make' && req.method === 'POST') {
+      if (!osongSale) return fail('not_found', 404)
+      const now = Date.now()
+      const row = await osongOf(env, id, lid)
+      const out = async () => json({ song: ownerOsong((await advanceOsong(env, id, lid, ownerCall))!, await names()) })
+      if (body.again) {
+        const r = await env.DB.prepare(
+          `UPDATE osongs SET make = 'queued', lyrics = CASE WHEN reason = 'lyrics' THEN NULL ELSE lyrics END, updated_at = ?
+           WHERE post_id = ? AND letter_id = ? AND make = 'failed' AND (paid = 0 OR tries < ?)`).bind(now, id, lid, OSONG.tries).run()
+        if (!r.meta.changes) return fail('bad_state')
+        return out()
+      }
+      if (lid) return fail('bad_letter')
+      const read = (await letters()).filter((l) => l.opened_at)
+      const opened = new Set(read.map((l) => l.id))
+      // No `picks`: the letters are chosen here, so the owner goes from the last letter to the words in one tap. All
+      // that have words when they are OSONG.pickMax or fewer; otherwise one a writer, the longest first.
+      const picked = (): number[] | null => {
+        if (body.picks === undefined) {
+          const said = read.filter((l) => (l.body ?? '').trim().length >= 4)
+          const seen = new Set<string>()
+          const byLength = [...said].sort((a, b) => (b.body ?? '').length - (a.body ?? '').length)
+          const one = byLength.filter((l) => !seen.has(l.from_name) && !!seen.add(l.from_name))
+          const chosen = new Set([...one, ...byLength].slice(0, OSONG.pickMax).map((l) => l.id))
+          const picks = said.filter((l) => chosen.has(l.id)).map((l) => l.id)
+          return picks.length < OSONG.pickMin ? null : picks
+        }
+        const picks = Array.isArray(body.picks) ? [...new Set(body.picks.filter((x: unknown): x is number => Number.isInteger(x)))] : []
+        return picks.length < OSONG.pickMin || picks.length > OSONG.pickMax || picks.some((x) => !opened.has(x)) ? null : picks
+      }
+      if (body.rewrite) {
+        const picks = body.picks === undefined && !body.auto ? (row ? osongPicks(row) : null) : picked()
+        if (!picks) return fail('bad_picks')
+        const r = await env.DB.prepare(
+          `UPDATE osongs SET make = 'queued', picks = ?, title = NULL, lyrics = NULL, credits = NULL, rewrites = rewrites + 1, updated_at = ?
+           WHERE post_id = ? AND letter_id = 0 AND paid = 0 AND make = 'words' AND rewrites < ?`).bind(JSON.stringify(picks), now, id, OSONG.rewrites).run()
+        if (!r.meta.changes) return fail('bad_state')
+        return out()
+      }
+      if (row) return json({ song: ownerOsong(row, await names()) })
+      const picks = picked()
+      if (!picks) return fail('bad_picks')
+      await env.DB.prepare("INSERT OR IGNORE INTO osongs (post_id, letter_id, picks, make, created_at, updated_at) VALUES (?,0,?,'queued',?,?)")
+        .bind(id, JSON.stringify(picks), now, now).run()
+      return out()
+    }
+
+    // POST /api/p/:id/osong/film — the owner has the video they paid for drawn again: after it failed, or with the
+    // friends' names off or on (`anon`).
+    if (rest === '/osong/film' && req.method === 'POST') {
+      const r = await env.DB.prepare(
+        `UPDATE osongs SET fstate = 'queued', fanon = ?, updated_at = ? WHERE post_id = ? AND letter_id = 0 AND paid = 1 AND film = 1 AND fstate IN ('failed', 'done') AND ftries < ?`,
+      ).bind(body.anon ? 1 : 0, Date.now(), id, OSONG.filmTries).run()
+      if (!r.meta.changes) return fail('bad_state')
+      return json({ song: ownerOsong((await advanceOsong(env, id, 0, ownerCall))!, await names()) })
+    }
+
+    // POST /api/p/:id/osong/order — the owner starts paying: opens Waffo's pay page and answers with its address. What is bought (osong_orders.item):
+    // `osong` the song (みんなからの歌 whose words are written, or この手紙を歌に of an opened letter), `osong+film` the
+    // song with its video (`film`), `film` the video of a song already paid for.
+    if (rest === '/osong/order' && req.method === 'POST') {
+      if (!osongSale) return fail('not_found', 404)
+      const row = await osongOf(env, id, lid)
+      const wantFilm = !lid && !!body.film && filmOn(env)
+      let item: 'osong' | 'osong+film' | 'film'
+      if (row?.paid) {
+        if (!wantFilm || row.film) return json({ pass: true })
+        item = 'film'
+      } else if (lid) {
+        const one = (await letters()).find((l) => l.id === lid && l.opened_at)
+        if (!one) return fail('bad_letter')
+        // Scanned before the payment, so that nobody pays for a song that may not be made. Scanned again when it is.
+        if (!(await scanText(env, `${ownerCall}\n${one.from_name}\n${one.body ?? ''}`)).ok) return fail('unsafe')
+        item = 'osong'
+      } else {
+        if (!row || (row.make !== 'words' && !(row.make === 'failed' && row.lyrics))) return fail('bad_state')
+        item = wantFilm ? 'osong+film' : 'osong'
+      }
+      const yen = item === 'film' ? quote.film : (lid ? quote.one : quote.all) + (item === 'osong+film' ? quote.film : 0)
+      const cents = yenToCents(env, yen)
+      if (cents === null) return fail('not_found', 404)
+      const tries = await env.DB.prepare('SELECT SUM(post_id = ?1) p, COUNT(*) ip FROM osong_orders WHERE created_at > ?3 AND (post_id = ?1 OR ip_hash = ?2)')
+        .bind(id, ipHash, dayAgo()).first<{ p: number | null; ip: number }>()
+      if ((tries?.p ?? 0) >= 30 || (tries?.ip ?? 0) >= 30) return fail('pay_limit', 429)
+      const now = Date.now()
+      const order = `song-${randomId(20)}`
+      const vid = typeof body.v === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(body.v) ? body.v : null
+      await env.DB.prepare('INSERT INTO osong_orders (id, post_id, letter_id, item, yen, film_yen, cents, arm, status, vid, ip_hash, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .bind(order, id, lid, item, yen, item === 'osong+film' ? quote.film : null, cents, quote.arm, 'created', vid, ipHash, now, now).run()
+      const checkout = await albumCheckout(env, {
+        order, post: id, cents, country: req.headers.get('cf-ipcountry') ?? '',
+        product: item === 'film' ? WAFFO_SONG_PRODUCTS.film : lid ? WAFFO_SONG_PRODUCTS.one : item === 'osong+film' ? WAFFO_SONG_PRODUCTS.both : WAFFO_SONG_PRODUCTS.all,
+        returnUrl: `${url.origin}/p/${id}?song=${order}`,
+      })
+      return json({ url: checkout })
+    }
+
+    return fail('not_found', 404)
   }
 
   // POST /api/p/:id/special/make — after New Year the owner of a special card picks the letters (opened ones,
@@ -1151,6 +1442,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       env.DB.prepare('DELETE FROM reports WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM taps WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM specials WHERE post_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM osongs WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM gacha WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM early WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM gacha_pulls WHERE post_id = ?').bind(id),
@@ -1192,6 +1484,7 @@ export async function cleanup(env: Env) {
       env.DB.prepare('DELETE FROM reports WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM taps WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM specials WHERE post_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM osongs WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM gacha WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM early WHERE post_id = ?').bind(id),
       env.DB.prepare('DELETE FROM gacha_pulls WHERE post_id = ?').bind(id),
@@ -1230,6 +1523,7 @@ async function dropExtras(env: Env, by: { letter: number } | { post: string }) {
 /** Removes a post's pictures and songs from R2 (and the rows of its songs and charms). */
 async function dropPostImages(env: Env, postId: string) {
   await dropExtras(env, { post: postId })
+  await dropOsongs(env, postId)
   const sp = await env.DB.prepare('SELECT track FROM specials WHERE post_id = ? AND track IS NOT NULL').bind(postId).first<{ track: string }>()
   if (sp) await env.IMAGES.delete(sp.track)
   const r = await env.DB.prepare('SELECT image FROM letters WHERE post_id = ? AND image IS NOT NULL').bind(postId).all<{ image: string }>()

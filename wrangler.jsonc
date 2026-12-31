@@ -19,10 +19,34 @@
   // The client ID is public (the page loads PayPal's SDK with it); PAYPAL_CLIENT_SECRET is a Worker secret.
   // Local development overrides these with sandbox values in .dev.vars.
   "vars": {
+    // The owner's songs are paid for through Waffo Pancake (src/server/waffo.ts; WAFFO_API is a Worker secret).
+    // YEN_PER_USD: the rate our yen prices are asked at in dollars. It is Waffo's own rate for buyers (its pay page
+    // said 1 USD = 169.679 JPY on 2026-12-31, the market's being 162.46), so that the buyer is shown our yen price
+    // there; when Waffo's rate moves, the yen on its page drift from ours. OSONG "on" sells the songs.
+    "WAFFO_MODE": "live",
+    "YEN_PER_USD": "169.7",
+    "OSONG": "on",
     "PAY": "paypal",
     "PAYPAL_ENV": "live",
     "PAYPAL_CLIENT_ID": "BAAezq2xl-5jz5CR2YRS-Mz9XhQbACfUHC_dtDVQkNrYSqZigiZEot-Oj0q592WLha0EtL0ZMdTeD-sGAo"
   },
+  // The video of みんなからの歌 (render/Dockerfile, src/server/film.ts): headless Chromium + ffmpeg, one container per
+  // video, gone when it is done. 2 vCPU: with one, ffmpeg and Chromium starve each other. max_instances caps what a
+  // bad day can cost; jobs beyond it fail to start and the owner's page starts them again.
+  "containers": [
+    {
+      "class_name": "Renderer",
+      "image": "./render/Dockerfile",
+      "max_instances": 6,
+      "instance_type": { "vcpu": 2, "memory_mib": 6144, "disk_mb": 8000 },
+      // A deploy waits this long before it stops a container that is still drawing.
+      "rollout_active_grace_period": 900
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "RENDERER", "class_name": "Renderer" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Renderer"] }],
+  // Local dev doesn't build the image: set RENDER_URL in .dev.vars to a render server run by hand.
+  "dev": { "enable_containers": false },
   // Pictures attached to letters. Private: served only through /api to the post's owner and the letter's writer.
   "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "akeomepost-images" }],
   "d1_databases": [

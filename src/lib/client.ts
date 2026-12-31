@@ -257,6 +257,7 @@ export const ERRORS: Record<string, string> = {
   post_full: 'このポストは満杯です。',
   limit: '同じネットワークからの投稿が多すぎます。また明日お試しください。',
   closed: 'このポストは受付を終了しました。',
+  unsafe: 'この年賀状の言葉は、歌にできない内容をふくむと判定されました。お支払いは発生していません。',
   own_post: '自分のポストには出せません。リンクを友だちに送ってください。',
   early_have: 'この年賀状は、もう読めるようになっています。ページを読み込み直してください。',
   too_early: 'まだ開けられません。1月1日0時（日本時間）までお待ちください。',
@@ -276,6 +277,9 @@ export const ERRORS: Record<string, string> = {
   to_required: '送る相手の名前を入れてください。',
   gift_gone: 'この年賀状は、もう受け取られています。受け取ったときのブラウザで開いてください。',
   own_gift: 'これはあなたが出した年賀状です。リンクを相手に送ってください。',
+  song_off: 'いまは歌をつくれません。しばらくしてからお試しください。',
+  bad_picks: '開けた年賀状から3〜8通えらんでください。',
+  bad_state: 'いまは操作できません。ページを読み込み直してください。',
   bad_gift: 'このリンクでは受け取れません。送ってくれた人に、もう一度リンクを送ってもらってください。',
 }
 /** Attach (or replace) the picture on my letter in post `id`. Returns the new picture's version. */

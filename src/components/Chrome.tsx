@@ -117,10 +117,12 @@ export function Footer() {
           <Link to="/code">コードで開く</Link>
           <Link to="/nengajo-template">年賀状テンプレート</Link>
           <a href="/#qa">質問・アイデア</a>
+          <Link to="/pricing">料金</Link>
           <Link to="/privacy">プライバシー</Link>
           <Link to="/terms">利用規約</Link>
           <Link to="/tokushoho">特定商取引法に基づく表記</Link>
-          <a href="mailto:contact@akeomepost.com">お問い合わせ</a>
+          <Link to="/content-policy">コンテンツポリシー</Link>
+          <a href="mailto:contact@akeomepost.com">お問い合わせ：contact@akeomepost.com</a>
         </nav>
       </div>
     </footer>

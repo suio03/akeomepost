@@ -4,6 +4,8 @@ import { withShareTags } from './server/share'
 import { reminderIcs } from './server/reminder'
 import { ogImage } from './server/ogImage'
 
+export { Renderer } from './server/film'
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const url = new URL(request.url)
@@ -28,7 +30,7 @@ export default {
       if (asset.status !== 404) return asset
     }
     const res = await handler.fetch(request)
-    if (!url.pathname.startsWith('/p/') && url.pathname !== '/my') return res
+    if (!url.pathname.startsWith('/p/') && !url.pathname.startsWith('/film/') && url.pathname !== '/my') return res
     const post = url.pathname.match(/^\/p\/([a-z0-9]+)$/)
     const tagged = post ? await withShareTags(res, env, post[1], url.origin, url.searchParams.has('gift')) : res
     const out = new Response(tagged.body, tagged)

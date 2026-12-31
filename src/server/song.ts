@@ -110,8 +110,46 @@ export async function startRun(env: SongEnv, input: { title: string; lyrics: str
   throw new Error(REFUSED.test(error) ? 'lyrics' : 'make')
 }
 
-export type Run = { state: 'running' } | { state: 'failed'; reason: 'lyrics' | 'make' } | { state: 'done'; urls: string[] }
-type RawTrack = { audio_url?: string; audioUrl?: string; source_audio_url?: string; url?: string }
+export type Run = { state: 'running' } | { state: 'failed'; reason: 'lyrics' | 'make' } | { state: 'done'; urls: string[]; secs: number | null; aid: string | null }
+type RawTrack = { id?: string; audio_url?: string; audioUrl?: string; source_audio_url?: string; url?: string; duration?: number }
+
+export type LineTime = { t: number; line: string }
+/**
+ * When each line of a made song is sung, from kie (half a credit): the words come back in pieces with their start
+ * times, a line ends at a line break, and section tags ([Verse 1]) ride along in the text. Only starts are used: the
+ * end of the last piece before an interlude runs on to the interlude's end. Null when it cannot be had.
+ */
+export async function lineTimes(env: SongEnv, task: string, aid: string): Promise<LineTime[] | null> {
+  try {
+    const res = await fetch(`${KIE}/jobs/createTask`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${env.KIE_API_KEY}` },
+      body: JSON.stringify({ model: 'ai-music-api/timeStamped-lyrics', input: { task_id: task, audio_id: aid } }),
+      signal: AbortSignal.timeout(25_000),
+    })
+    const out = await res.json<{ data?: { data?: { alignedWords?: { word?: string; startS?: number }[] } } }>()
+    const words = out.data?.data?.alignedWords
+    if (!Array.isArray(words) || !words.length) { console.error('[song] kie times', task, JSON.stringify(out).slice(0, 200)); return null }
+    const lines: LineTime[] = []
+    let text = ''
+    let at: number | null = null
+    const end = () => { const line = text.trim(); if (line && at !== null) lines.push({ t: Math.round(at * 100) / 100, line }); text = ''; at = null }
+    for (const w of words) {
+      if (typeof w.word !== 'string' || typeof w.startS !== 'number') continue
+      // A piece may hold a tag, a line break, or the end of one line and the start of the next.
+      const parts = w.word.replace(/\[[^\]]*\]/g, '\n').split('\n')
+      parts.forEach((part, i) => {
+        if (i > 0) end()
+        if (part.trim()) { if (at === null) at = w.startS!; text += part }
+      })
+    }
+    end()
+    return lines.length ? lines : null
+  } catch (err) {
+    console.error('[song] kie times', task, err)
+    return null
+  }
+}
 
 /** Where a run stands. A question that could not be asked reads as still running. */
 export async function getRun(env: SongEnv, task: string): Promise<Run> {
@@ -130,7 +168,10 @@ export async function getRun(env: SongEnv, task: string): Promise<Run> {
     let raw = d.response?.data
     if (!raw && d.resultJson) raw = (JSON.parse(d.resultJson) as { data?: RawTrack[] }).data
     const urls = (raw ?? []).map((t) => t.audio_url || t.audioUrl || t.source_audio_url || t.url || '').filter(Boolean).slice(0, 2)
-    return urls.length ? { state: 'done', urls } : { state: 'failed', reason: 'make' }
+    // The first version's length in seconds, when kie says it.
+    const first = (raw ?? []).find((t) => t.audio_url || t.audioUrl || t.source_audio_url || t.url)
+    const secs = typeof first?.duration === 'number' && first.duration > 0 ? first.duration : null
+    return urls.length ? { state: 'done', urls, secs, aid: typeof first?.id === 'string' ? first.id : null } : { state: 'failed', reason: 'make' }
   } catch (err) {
     console.error('[song] kie poll', task, err)
     return { state: 'running' }

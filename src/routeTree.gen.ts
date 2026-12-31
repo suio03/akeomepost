@@ -11,17 +11,21 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CodeRouteImport } from './routes/code'
+import { Route as ContentPolicyRouteImport } from './routes/content-policy'
 import { Route as MyRouteImport } from './routes/my'
 import { Route as NengajoTemplateRouteImport } from './routes/nengajo-template'
+import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SendRouteImport } from './routes/send'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as TokushohoRouteImport } from './routes/tokushoho'
+import { Route as FilmIdRouteImport } from './routes/film.$id'
 import { Route as LabCardRouteImport } from './routes/lab.card'
 import { Route as PIdRouteImport } from './routes/p.$id'
 import { Route as PIdAlbumRouteImport } from './routes/p_.$id.album'
 import { Route as PIdGiftRouteImport } from './routes/p_.$id.gift'
+import { Route as PIdUtaRouteImport } from './routes/p_.$id.uta'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -33,6 +37,11 @@ const CodeRoute = CodeRouteImport.update({
   path: '/code',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ContentPolicyRoute = ContentPolicyRouteImport.update({
+  id: '/content-policy',
+  path: '/content-policy',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MyRoute = MyRouteImport.update({
   id: '/my',
   path: '/my',
@@ -41,6 +50,11 @@ const MyRoute = MyRouteImport.update({
 const NengajoTemplateRoute = NengajoTemplateRouteImport.update({
   id: '/nengajo-template',
   path: '/nengajo-template',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PricingRoute = PricingRouteImport.update({
+  id: '/pricing',
+  path: '/pricing',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrivacyRoute = PrivacyRouteImport.update({
@@ -68,6 +82,11 @@ const TokushohoRoute = TokushohoRouteImport.update({
   path: '/tokushoho',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FilmIdRoute = FilmIdRouteImport.update({
+  id: '/film/$id',
+  path: '/film/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LabCardRoute = LabCardRouteImport.update({
   id: '/lab/card',
   path: '/lab/card',
@@ -88,115 +107,148 @@ const PIdGiftRoute = PIdGiftRouteImport.update({
   path: '/p/$id/gift',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PIdUtaRoute = PIdUtaRouteImport.update({
+  id: '/p_/$id/uta',
+  path: '/p/$id/uta',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/code': typeof CodeRoute
+  '/content-policy': typeof ContentPolicyRoute
   '/my': typeof MyRoute
   '/nengajo-template': typeof NengajoTemplateRoute
+  '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/send': typeof SendRoute
   '/terms': typeof TermsRoute
   '/tokushoho': typeof TokushohoRoute
+  '/film/$id': typeof FilmIdRoute
   '/lab/card': typeof LabCardRoute
   '/p/$id': typeof PIdRoute
   '/p/$id/album': typeof PIdAlbumRoute
   '/p/$id/gift': typeof PIdGiftRoute
+  '/p/$id/uta': typeof PIdUtaRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/code': typeof CodeRoute
+  '/content-policy': typeof ContentPolicyRoute
   '/my': typeof MyRoute
   '/nengajo-template': typeof NengajoTemplateRoute
+  '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/send': typeof SendRoute
   '/terms': typeof TermsRoute
   '/tokushoho': typeof TokushohoRoute
+  '/film/$id': typeof FilmIdRoute
   '/lab/card': typeof LabCardRoute
   '/p/$id': typeof PIdRoute
   '/p/$id/album': typeof PIdAlbumRoute
   '/p/$id/gift': typeof PIdGiftRoute
+  '/p/$id/uta': typeof PIdUtaRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/code': typeof CodeRoute
+  '/content-policy': typeof ContentPolicyRoute
   '/my': typeof MyRoute
   '/nengajo-template': typeof NengajoTemplateRoute
+  '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/send': typeof SendRoute
   '/terms': typeof TermsRoute
   '/tokushoho': typeof TokushohoRoute
+  '/film/$id': typeof FilmIdRoute
   '/lab/card': typeof LabCardRoute
   '/p/$id': typeof PIdRoute
   '/p_/$id/album': typeof PIdAlbumRoute
   '/p_/$id/gift': typeof PIdGiftRoute
+  '/p_/$id/uta': typeof PIdUtaRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
     | '/code'
+    | '/content-policy'
     | '/my'
     | '/nengajo-template'
+    | '/pricing'
     | '/privacy'
     | '/robots.txt'
     | '/send'
     | '/terms'
     | '/tokushoho'
+    | '/film/$id'
     | '/lab/card'
     | '/p/$id'
     | '/p/$id/album'
     | '/p/$id/gift'
+    | '/p/$id/uta'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/code'
+    | '/content-policy'
     | '/my'
     | '/nengajo-template'
+    | '/pricing'
     | '/privacy'
     | '/robots.txt'
     | '/send'
     | '/terms'
     | '/tokushoho'
+    | '/film/$id'
     | '/lab/card'
     | '/p/$id'
     | '/p/$id/album'
     | '/p/$id/gift'
+    | '/p/$id/uta'
   id:
     | '__root__'
     | '/'
     | '/code'
+    | '/content-policy'
     | '/my'
     | '/nengajo-template'
+    | '/pricing'
     | '/privacy'
     | '/robots.txt'
     | '/send'
     | '/terms'
     | '/tokushoho'
+    | '/film/$id'
     | '/lab/card'
     | '/p/$id'
     | '/p_/$id/album'
     | '/p_/$id/gift'
+    | '/p_/$id/uta'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CodeRoute: typeof CodeRoute
+  ContentPolicyRoute: typeof ContentPolicyRoute
   MyRoute: typeof MyRoute
   NengajoTemplateRoute: typeof NengajoTemplateRoute
+  PricingRoute: typeof PricingRoute
   PrivacyRoute: typeof PrivacyRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SendRoute: typeof SendRoute
   TermsRoute: typeof TermsRoute
   TokushohoRoute: typeof TokushohoRoute
+  FilmIdRoute: typeof FilmIdRoute
   LabCardRoute: typeof LabCardRoute
   PIdRoute: typeof PIdRoute
   PIdAlbumRoute: typeof PIdAlbumRoute
   PIdGiftRoute: typeof PIdGiftRoute
+  PIdUtaRoute: typeof PIdUtaRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -215,6 +267,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CodeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/content-policy': {
+      id: '/content-policy'
+      path: '/content-policy'
+      fullPath: '/content-policy'
+      preLoaderRoute: typeof ContentPolicyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/my': {
       id: '/my'
       path: '/my'
@@ -227,6 +286,13 @@ declare module '@tanstack/react-router' {
       path: '/nengajo-template'
       fullPath: '/nengajo-template'
       preLoaderRoute: typeof NengajoTemplateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pricing': {
+      id: '/pricing'
+      path: '/pricing'
+      fullPath: '/pricing'
+      preLoaderRoute: typeof PricingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/privacy': {
@@ -264,6 +330,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TokushohoRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/film/$id': {
+      id: '/film/$id'
+      path: '/film/$id'
+      fullPath: '/film/$id'
+      preLoaderRoute: typeof FilmIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/lab/card': {
       id: '/lab/card'
       path: '/lab/card'
@@ -292,23 +365,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PIdGiftRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/p_/$id/uta': {
+      id: '/p_/$id/uta'
+      path: '/p/$id/uta'
+      fullPath: '/p/$id/uta'
+      preLoaderRoute: typeof PIdUtaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CodeRoute: CodeRoute,
+  ContentPolicyRoute: ContentPolicyRoute,
   MyRoute: MyRoute,
   NengajoTemplateRoute: NengajoTemplateRoute,
+  PricingRoute: PricingRoute,
   PrivacyRoute: PrivacyRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SendRoute: SendRoute,
   TermsRoute: TermsRoute,
   TokushohoRoute: TokushohoRoute,
+  FilmIdRoute: FilmIdRoute,
   LabCardRoute: LabCardRoute,
   PIdRoute: PIdRoute,
   PIdAlbumRoute: PIdAlbumRoute,
   PIdGiftRoute: PIdGiftRoute,
+  PIdUtaRoute: PIdUtaRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

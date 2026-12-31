@@ -45,12 +45,14 @@ export function usePrepay(clientId: string | undefined, live: boolean) {
  * visitors who opened a pay sheet in three days were there, none tried to pay), so a button leads there, where Google Pay works.
  * `as`: the writer and the tracker's visitor that page was opened for, in place of this browser's own.
  */
-export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, item = 'pass', earlyArm, order, label, out, as }: {
+export function PassPay({ postId, clientId, live, yen, stamp, onPaid, onBusy, item = 'pass', earlyArm, order, label, out, as, props }: {
   postId: string; clientId: string; live: boolean; yen: number; stamp?: string; onPaid: (code?: string) => void; onBusy: (busy: boolean) => void
-  item?: 'pass' | 'song' | 'omamori' | 'special' | 'gacha' | 'early'; order?: Record<string, string>; label?: string
+  item?: 'pass' | 'song' | 'omamori' | 'special' | 'gacha' | 'early' | 'osong'; order?: Record<string, string>; label?: string
+  /** Sent with every event of this sale (the owner's songs: scope, arm, yen). */
+  props?: Record<string, string | number>
   earlyArm?: 'control' | 'low'; out?: string; as?: { w: string; v?: string }
 }) {
-  const metrics: Record<string, string | number> = earlyArm ? { arm: earlyArm, yen, scope: order?.letter === 'all' ? 'all' : 'one' } : {}
+  const metrics: Record<string, string | number> = props ?? (earlyArm ? { arm: earlyArm, yen, scope: order?.letter === 'all' ? 'all' : 'one' } : {})
   const [ready, setReady] = useState<PayReady | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'none'>('loading')
   const [cardOpen, setCardOpen] = useState(false)

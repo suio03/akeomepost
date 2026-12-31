@@ -139,6 +139,36 @@ export const SPECIAL = {
   tries: 3,
   music: 'warm festive J-pop, acoustic guitar and piano with koto accents and light taiko, handclaps in the chorus, bright friendly female vocal with group harmonies, Japanese New Year, hopeful, sung in 日本語, clear diction',
 } as const
+/**
+ * Songs for a post's owner after New Year, made from the letters they opened: みんなからの歌 (`all`, one song from
+ * pickMin to pickMax letters) and この手紙を歌に (`one`, the song of one letter). Music is made only after payment.
+ * みんなからの歌: its words are written for nothing, payment has them sung; with `film` on top it also comes as a
+ * video (9:16, the friends' cards in time with the song). この手紙を歌に: payment first, then words and music.
+ * Yen, tax included.
+ */
+export const OSONG = {
+  /** Experiment osong_price: the two prices of みんなからの歌. */
+  all: { p1480: 1480, p1980: 1980 },
+  one: 500,
+  /** The video of みんなからの歌, on top of the song's price (with the song, or added later). */
+  film: 1500,
+  pickMin: 3,
+  pickMax: 8,
+  /** Runs of the music per song, counting the first. */
+  tries: 3,
+  /** Times the unpaid words may be written again (other letters, or the same). */
+  rewrites: 2,
+  /** Renders of a video, counting the first. */
+  filmTries: 3,
+  /** Unpaid words written in a day over all posts, unless the Worker's SONG_RUNS says otherwise: a stop on their cost. */
+  wordsPerDay: 1500,
+} as const
+export type OsongArm = keyof typeof OSONG.all
+/** Stable 50/50 assignment by the owner's SHA-256 hex digest (its second digit: 早めに読む used the first). */
+export function osongQuote(ownerHash: string) {
+  const arm: OsongArm = parseInt(ownerHash[1], 16) < 8 ? 'p1480' : 'p1980'
+  return { arm, all: OSONG.all[arm], one: OSONG.one, film: OSONG.film } as const
+}
 export type OmamoriKind = (typeof OMAMORI.kinds)[number]['id']
 export type OmamoriGrade = (typeof OMAMORI.grades)[number]['id']
 /**

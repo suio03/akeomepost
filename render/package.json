@@ -1,0 +1,7 @@
+{
+  "name": "akeomepost-render",
+  "private": true,
+  "type": "module",
+  "description": "Draws the video of みんなからの歌 as an mp4: runs in the Renderer container (Dockerfile), started by the Worker (src/server/film.ts).",
+  "scripts": { "start": "node server.mjs" }
+}

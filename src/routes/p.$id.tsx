@@ -24,7 +24,8 @@ import { PopupCard } from '../components/PopupCard'
 import { CardStill } from '../components/CardStill'
 import { KumiCard, QuizCard } from '../components/QuizCard'
 import { SpecialDemo } from '../components/SpecialDemo'
-import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, REWARD_THEMES, SPECIAL_STAMPS, THEMES, TONES, STICKERS, STICKER_ART, TOP_STICKERS, bodyLinesOf, etoOf, faceOf, foilOf, isSpecialStamp, isSticker, isUnlocked, lateLine, matsuEnd, OMAMORI, SPECIAL, omamoriKind } from '../lib/shared'
+import { finaleSeen, LetterSong, MinnaSongCard, SongFinale, type OsongState } from '../components/OwnSongs'
+import { DESIGNS, GREETS, LIMITS, REPORT_REASONS, REWARD_THEMES, SPECIAL_STAMPS, THEMES, TONES, STICKERS, STICKER_ART, TOP_STICKERS, bodyLinesOf, etoOf, faceOf, foilOf, isSpecialStamp, isSticker, isUnlocked, lateLine, matsuEnd, OMAMORI, OSONG, SPECIAL, omamoriKind } from '../lib/shared'
 import { prepareImage, type Prepared } from '../lib/compressImage'
 import { makeArtPic, makeKujiPic } from '../lib/sharePic'
 
@@ -74,6 +75,8 @@ type Post = {
   /** 早めに読む, for the owner before New Year: see EarlyState. */
   early?: EarlyState | null
   special?: { yen: number; paid: boolean; stand: number[] | null; made?: Made | null } | null
+  /** The owner's songs after New Year (OwnSongs.tsx): the prices where they are sold, and the songs made. */
+  osong?: OsongState
 }
 type Opened = { id: number; from: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; image: string | null; song?: GivenSong | null; omamori?: string | null }
 type Modal =
@@ -83,6 +86,8 @@ type Modal =
   | { kind: 'open'; letter: Opened; charm?: boolean }
   /** Owner, before New Year: the お守り on a sealed letter. */
   | { kind: 'charm'; from: string; charm: string }
+  /** Owner, after the last letter is read: what was read, and the song its words can become. */
+  | { kind: 'finale' }
   | { kind: 'report' }
   | { kind: 'share' }
   | { kind: 'story'; from: string }
@@ -152,6 +157,7 @@ function PostPage() {
   const [skew, setSkew] = useState(0)
   const [error, setError] = useState('')
   const [modal, setModal] = useState<Modal>(null)
+  const [songGo, setSongGo] = useState(0)
   const [toast, setToast] = useState('')
   const [justWrote, setJustWrote] = useState(false)
   const [opening, setOpening] = useState<number | null>(null)
@@ -226,6 +232,34 @@ function PostPage() {
     }
   }, [id, peek, flash])
 
+  // Back from Waffo's pay page for a song (/p/<id>?song=<order>): the server asks Waffo whether the order is paid. A
+  // wallet's payment can land a few seconds after the buyer is back, so it is asked a few times. Then the post is read
+  // again, and a letter's own song is shown by opening that letter.
+  const [songCheck, setSongCheck] = useState(false)
+  const songBack = useRef<number | null>(null)
+  useEffect(() => {
+    const order = new URLSearchParams(window.location.search).get('song')
+    if (!order || !/^song-[a-z0-9]{20}$/.test(order)) return
+    let off = false
+    setSongCheck(true)
+    ;(async () => {
+      let r: { paid: boolean; letter: number | null } = { paid: false, letter: null }
+      for (let i = 0; i < 8 && !r.paid && !off; i++) {
+        if (i) await new Promise((ok) => setTimeout(ok, 2500))
+        r = await api<typeof r>(`/p/${id}/osong/finish`, { body: { order } }).catch(() => r)
+      }
+      if (off) return
+      history.replaceState(null, '', window.location.pathname)
+      track('osong_pay_back', { paid: r.paid ? 1 : 0, scope: r.letter ? 'one' : 'all' })
+      setSongCheck(false)
+      if (r.paid) {
+        songBack.current = r.letter ?? 0
+        flash('お支払いを確認しました。歌をつくっています。')
+        void load()
+      } else flash('お支払いを確認できませんでした。お支払いずみのときは、少し待ってからページを開きなおしてください。')
+    })()
+    return () => { off = true }
+  }, [id])
   const earlyAsked = useRef<EarlyPick | null>(null)
   useEffect(() => {
     // Owner link: /p/<id>#k=<key> saves the key in this browser, then drops it from the address bar.
@@ -249,6 +283,15 @@ function PostPage() {
     if (pick !== 'all' && !post.letters.some((l) => l.id === pick && !l.opened && !l.early)) return
     track('early_out_opened')
     setModal({ kind: 'early', pick })
+  }, [post])
+
+  useEffect(() => {
+    const lid = songBack.current
+    if (!post || !lid) return
+    const l = post.letters.find((x) => x.id === lid)
+    if (!post.osong?.songs.some((x) => x.letter === lid) || !l) return
+    songBack.current = null
+    void openLetter(l)
   }, [post])
 
   // The sender of a gift arrives from /send with nothing written yet: the letter form opens by itself, once.
@@ -293,7 +336,8 @@ function PostPage() {
   // An owner coming back to a post that has passed 5, 10 or 20 letters is told once about the look it opened.
   const held = post?.letters.length ?? 0
   useEffect(() => {
-    if (!post?.isOwner || modal) return
+    // Not after New Year: nobody writes any more, and the sheet would cover the letters the owner came to open.
+    if (!post?.isOwner || modal || unlocked) return
     const top = [...REWARD_THEMES].reverse().find((r) => r.at <= held)
     if (!top || top.at <= rewardSeen(post.id)) return
     markRewardSeen(post.id, top.at)
@@ -301,7 +345,7 @@ function PostPage() {
     track('reward_shown', { theme: top.id })
     track('share_prompt_shown', { at: 'reward', n: top.at })
     setModal({ kind: 'reward', id: top.id })
-  }, [post?.id, post?.isOwner, post?.theme, held, modal])
+  }, [post?.id, post?.isOwner, post?.theme, held, modal, unlocked])
 
   // A new post goes straight to one full-screen step: send the link. Left unsent, it comes back once on a later visit.
   const stepped = useRef('')
@@ -470,9 +514,18 @@ function PostPage() {
   const gachaMine = post.isOwner ? post.gacha?.mine : null
   if (gachaMine && !gachaTop.has(post.id)) gachaTop.set(post.id, gachaMine.free + gachaMine.paid > 0)
   const gachaFirst = !!gachaMine && gachaTop.get(post.id) === true
-  const gachaRow = gachaMine && post.gacha && (
+  // After New Year the machine is gone: its turns came from letters arriving, and the page is for reading them now.
+  const gachaRow = gachaMine && post.gacha && !unlocked && (
     <GachaRow post={post} state={post.gacha} letters={count} first={gachaFirst} onChange={(gacha) => setPost((p) => (p ? { ...p, gacha } : p))} />
   )
+  const songCard = post.isOwner && unlocked && post.osong && (
+    <MinnaSongCard
+      post={post} state={post.osong} go={songGo}
+      // Kept in the page's data: the card moves above the mailbox when the last letter is read, and starts again there.
+      onSong={(song) => setPost((p) => (p?.osong ? { ...p, osong: { ...p.osong, songs: [...p.osong.songs.filter((x) => x.letter !== 0), song] } } : p))}
+    />
+  )
+  const songFirst = !!songCard && !unopened.length && count >= OSONG.pickMin
   // Sending first: a letter of the owner's own, to a friend who has no post yet.
   const giftEntry = post.isOwner && !unlocked && (
     <Link to="/send" className="sent-row gift-entry" onClick={() => track('cta_gift', { from: 'owner' })}>
@@ -580,7 +633,7 @@ function PostPage() {
           />
         </div>
         {letterModals}
-        {toast && <div className="toast" role="status">{toast}</div>}
+        {(toast || songCheck) && <div className="toast" role="status">{toast || 'お支払いを確認しています…'}</div>}
       </div>
     )
   }
@@ -607,7 +660,7 @@ function PostPage() {
           {!lean && <p>
             {post.isOwner
               ? unlocked
-                ? '元旦になりました。届いた年賀状を1通ずつ開けてみよう。'
+                ? count > 0 && !unopened.length ? '届いた年賀状を、ぜんぶ読みました。何度でも読み返せます。' : '元旦になりました。届いた年賀状を1通ずつ開けてみよう。'
                 : '友だちの年賀状がここに届きます。1月1日0時（日本時間）になったら、まとめて開けられます。'
               : post.myLetter
                 ? unlocked
@@ -723,7 +776,8 @@ function PostPage() {
           </div>
         )}
 
-        {post.isOwner && count >= CARD_FROM && !lean && <CardRow post={post} unlocked={unlocked} reload={load} />}
+        {/* After New Year only for an owner who bought 特別版: its song is made from here. */}
+        {post.isOwner && count >= CARD_FROM && !lean && (!unlocked || !!post.special?.paid) && <CardRow post={post} unlocked={unlocked} reload={load} />}
 
         {!gachaFirst && gachaRow}
 
@@ -752,6 +806,9 @@ function PostPage() {
         {!lean && giftEntry}
 
         {!unlocked && !lean && replies}
+
+        {/* Every letter read: the mailbox has nothing left to open, and the song (its words, or the song itself) leads. */}
+        {songFirst && songCard}
 
         <Cabinet
           plaque={`${post.season}年 元旦`}
@@ -798,7 +855,18 @@ function PostPage() {
           </>
         )}
 
-        {/* From New Year's Day the letters to open come first. */}
+        {/* From New Year's Day the letters to open come first, with the button that opens the next one under them. */}
+        {post.isOwner && unlocked && unopened.length > 0 && (
+          <div className="cal-actions">
+            <button className="btn btn-gold" disabled={opening !== null} onClick={() => openLetter(unopened[0])}>
+              次の1通を開ける（のこり{unopened.length}通）
+            </button>
+          </div>
+        )}
+
+        {/* The song follows the reading: nothing of it before a letter is opened, the card from OSONG.pickMin. */}
+        {!songFirst && songCard}
+
         {unlocked && replies}
 
         {ask && (
@@ -851,14 +919,6 @@ function PostPage() {
             onLine={() => { track('link_shared', { from: 'owner_bar', via: 'line', letters: lettersStep(count) }); markLinkSent(post.id); openOut(lineHref(inviteText(post), shareUrl(post.id, 'line', 'owner'))) }}
             onMore={() => { pic.prepare('invite'); setModal({ kind: 'share' }) }}
           />
-        )}
-
-        {post.isOwner && unlocked && unopened.length > 0 && (
-          <div className="cal-actions">
-            <button className="btn btn-gold" disabled={opening !== null} onClick={() => openLetter(unopened[0])}>
-              次の1通を開ける（のこり{unopened.length}通）
-            </button>
-          </div>
         )}
 
         {post.isOwner && unlocked && <KumiCard season={post.season} writers={new Set(post.letters.map((l) => l.from)).size} />}
@@ -931,7 +991,12 @@ function PostPage() {
           reply={post.letters.find((l) => l.id === modal.letter.id) ?? null}
           onNext={(l) => { setModal(null); openLetter(l) }}
           // Letters may have come in while reading: looked for when the page's data is over a minute old.
-          onClose={() => { setModal(null); if (!unlocked || Date.now() + skew - post.now > 60_000) load() }}
+          onClose={() => {
+            // The last letter closed: once, the screen that looks back on them all.
+            const end = unlocked && !unopened.length && count >= OSONG.pickMin && !!post.osong?.sale && !post.osong.songs.some((x) => x.letter === 0) && !finaleSeen(post.id)
+            setModal(end ? { kind: 'finale' } : null)
+            if (!unlocked || Date.now() + skew - post.now > 60_000) load()
+          }}
           flash={flash}
         />
       )}
@@ -945,6 +1010,12 @@ function PostPage() {
             </div>
           </div>
         </Sheet>
+      )}
+      {modal?.kind === 'finale' && (
+        <SongFinale
+          postId={post.id} writers={[...new Set(post.letters.map((l) => l.from))]} letters={count}
+          onClose={() => setModal(null)} onGo={() => { setModal(null); setSongGo((n) => n + 1) }}
+        />
       )}
       {modal?.kind === 'report' && <ReportModal post={post} onClose={() => setModal(null)} flash={flash} />}
       {modal?.kind === 'qa' && (
@@ -1086,7 +1157,7 @@ function PostPage() {
         </Sheet>
       )}
       {pic.shown && <PicViewer shown={pic.shown} post={post} onClose={pic.close} />}
-      {toast && <div className="toast" role="status">{toast}</div>}
+      {(toast || songCheck) && <div className="toast" role="status">{toast || 'お支払いを確認しています…'}</div>}
     </div>
     </>
   )
@@ -3215,6 +3286,8 @@ function OpenModal({
         </>
       )}
       <div className="note-paper">{letter.body}</div>
+      {/* Under the words it would sing: the offer comes after the letter is read, not before. */}
+      {!letter.song && post.osong && letter.body && <LetterSong key={`own-${letter.id}`} postId={post.id} letter={letter} state={post.osong} />}
       {reply?.replyPost && !reply.replied && (
         <Link
           to="/p/$id"
