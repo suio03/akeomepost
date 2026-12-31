@@ -1,3 +1,4 @@
+import { isMadeIn, madeInOf } from '../lib/madeIn'
 import { waitUntil } from 'cloudflare:workers'
 import { earlyQuote,
   IDLE_DAYS, LIMITS, OMAMORI, OSONG, PASS, SONG, SPECIAL, osongQuote, clean, GACHA, cardLines, cleanBody, hasContactOrLink, isKanji, isDesign, isGreet, isReportReason, isSticker, isTheme, isTone, isUnlocked, omamoriKind, omamoriCode, omamoriGradeById, songStyle, themeNeeds, seasonEnd, seasonFor, unlockAt,
@@ -20,7 +21,7 @@ type Env = { DB: D1Database; IP_SALT: string; IMAGES: R2Bucket; PAY?: string; KI
 type Post = {
   id: string; owner_hash: string; name: string; theme: string; season: number
   closed: number; hidden: number; created_at: number; wish: string | null
-  gift_writer: string | null; gift_hash: string | null; seen_at: number | null
+  gift_writer: string | null; gift_hash: string | null; seen_at: number | null; made_in: string | null
 }
 type Letter = {
   id: number; from_name: string; sticker: string; greet: string | null; tone: string | null; design: string | null; body: string; writer_hash: string; opened_at: number | null
@@ -308,8 +309,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     if ((recent?.n ?? 0) >= LIMITS.postsPerIpPerDay) return fail('limit', 429)
     const id = randomId(8)
     const ownerKey = randomId(24)
-    await env.DB.prepare('INSERT INTO posts (id, owner_hash, name, theme, season, ip_hash, created_at) VALUES (?,?,?,?,?,?,?)')
-      .bind(id, await sha(ownerKey), name, body.theme, seasonFor(), ipHash, Date.now()).run()
+    await env.DB.prepare('INSERT INTO posts (id, owner_hash, name, theme, season, ip_hash, created_at, made_in) VALUES (?,?,?,?,?,?,?,?)')
+      .bind(id, await sha(ownerKey), name, body.theme, seasonFor(), ipHash, Date.now(), madeInOf(req.headers.get('user-agent') ?? '')).run()
     return json({ id, ownerKey })
   }
 
@@ -429,6 +430,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       id: post.id, name: post.name, theme: post.theme, season: post.season, closed: !!post.closed, isOwner,
       // For the owner only: when the post was made (the 投函-button notice goes to posts made before the fix).
       createdAt: isOwner ? post.created_at : null,
+      // After New Year, for who is not the owner here: the app that knows the owner (WrongAppNotice).
+      madeIn: !isOwner && unlocked && isMadeIn(post.made_in) ? post.made_in : null,
       peers: !isOwner && others >= 3 ? others : 0,
       wish: post.wish, cheers: post.wish ? (cheer?.n ?? 0) : 0, cheered: !!post.wish && !!cheer?.mine,
       kanji: kanji.map((t) => ({ k: t.value, n: t.n })), myKanji: kanji.find((t) => t.mine)?.value ?? null,
@@ -1237,8 +1240,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     const name = clean(body.name, LIMITS.name) || post.name
     if (hasContactOrLink(name)) return fail('no_links')
     const ownerKey = randomId(24)
-    const r = await env.DB.prepare('UPDATE posts SET owner_hash = ?, name = ?, gift_hash = NULL WHERE id = ? AND gift_hash = ?')
-      .bind(await sha(ownerKey), name, id, post.gift_hash).run()
+    const r = await env.DB.prepare('UPDATE posts SET owner_hash = ?, name = ?, gift_hash = NULL, made_in = ? WHERE id = ? AND gift_hash = ?')
+      .bind(await sha(ownerKey), name, madeInOf(req.headers.get('user-agent') ?? ''), id, post.gift_hash).run()
     return r.meta.changes ? json({ ownerKey, name }) : fail('gift_gone', 409)
   }
 

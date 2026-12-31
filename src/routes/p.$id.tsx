@@ -1,3 +1,4 @@
+import { MADE_IN, madeInOf, type MadeIn } from '../lib/madeIn'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -57,6 +58,7 @@ type Post = {
   id: string; name: string; theme: string; season: number; closed: boolean; isOwner: boolean
   /** When the post was made (ms); given to the owner only. */
   createdAt: number | null
+  madeIn: MadeIn | null
   /** Friends only: how many others who wrote here made a post of their own; 0 when fewer than 3. */
   peers: number
   unlockAt: number; seasonEnd: number; now: number
@@ -148,7 +150,7 @@ function useNarrow() {
   return narrow
 }
 const NO_POST: Post = {
-  id: '', name: '', theme: 'frost', season: 0, closed: false, isOwner: false, createdAt: null, peers: 0, unlockAt: 0, seasonEnd: 0, now: 0, letters: [], myLetter: null,
+  id: '', name: '', theme: 'frost', season: 0, closed: false, isOwner: false, createdAt: null, madeIn: null, peers: 0, unlockAt: 0, seasonEnd: 0, now: 0, letters: [], myLetter: null,
   wish: null, cheers: 0, cheered: false, kanji: [], myKanji: null, gift: null,
 }
 
@@ -738,7 +740,7 @@ function PostPage() {
         {/* After New Year an owner in another app or browser sees a stranger's page and can't open a thing. Not for who wrote here. */}
         {unlocked && !post.isOwner && !peeking && !post.myLetter && !giftKey && count > 0 && (
           <WrongAppNotice
-            id={post.id} app={inApp}
+            id={post.id} app={inApp} madeIn={post.madeIn} flash={flash}
             onAsk={asideKey(post.id) ? () => setAsk({ k: asideKey(post.id)!, from: 'help' }) : null}
             onMore={() => { track('owner_help_opened', { app: inApp ?? 'browser', from: 'notice' }); setModal({ kind: 'notowner' }) }}
           />
@@ -1165,8 +1167,14 @@ function PostPage() {
         <Sheet title="持ち主の画面にならないとき" onClose={() => setModal(null)}>
           <p className="muted look-note">
             ポストの持ち主は、<b>つくったときのアプリ（ブラウザ）だけ</b>が覚えています。別のアプリで開くと、友だちと同じ画面になります。
+            {post.madeIn && <>このポストは<b>{MADE_IN[post.madeIn]}</b>でつくられました。</>}
           </p>
-          {inApp ? (
+          {(!post.madeIn || (!isApp(post.madeIn) && post.madeIn !== 'pc' && madeInOf(navigator.userAgent) !== post.madeIn)) && (
+          <p className="muted look-note">
+            <b>プライベートタブ（シークレットタブ）</b>でつくった場合は、そのタブを閉じると記録が消えます。残っていれば、そのタブで開いてください。
+          </p>
+          )}
+          {post.madeIn ? <div className="muted look-note back-to-app"><BackToApp madeIn={post.madeIn} here={madeInOf(navigator.userAgent) === post.madeIn} /></div> : inApp ? (
             <>
               <p className="muted look-note">
                 いまは<b>{IN_APP_NAME[inApp]}の中</b>で開いています。SafariやChromeでつくった場合は、そのブラウザでこのページを開いてください。{inApp !== 'line' && 'LINEの中でつくった場合は、LINEのトークでこのポストのリンクをタップしてください。'}
@@ -1184,8 +1192,8 @@ function PostPage() {
           )}
           <button
             type="button"
-            className={inApp === 'line' ? 'btn-link reward-later' : 'btn btn-gold'}
-            style={inApp === 'line' ? undefined : { width: '100%' }}
+            className={inApp === 'line' && !post.madeIn ? 'btn-link reward-later' : 'btn btn-gold'}
+            style={inApp === 'line' && !post.madeIn ? undefined : { width: '100%' }}
             onClick={() => { track('owner_help_copied'); copyText(`${SITE_URL}/p/${post.id}`).then(() => flash('ポストのリンクをコピーしました。つくったときのアプリで開いてね。')) }}
           >
             ポストのリンクをコピー
@@ -2633,22 +2641,63 @@ function InAppNotice({ app, id, onLink }: { app: Exclude<InApp, null>; id: strin
   )
 }
 
+/** An app with its own browser and messages, which has no private tabs. */
+const isApp = (m: MadeIn) => m === 'line' || m === 'instagram' || m === 'facebook' || m === 'tiktok' || m === 'x'
+
+/** How an owner gets back to the app their post was made in. `here`: the app they are in now is the same one. */
+function BackToApp({ madeIn, here }: { madeIn: MadeIn; here: boolean }) {
+  const name = MADE_IN[madeIn]
+  const app = isApp(madeIn)
+  // The same browser and still no owner: a private tab forgets its posts when it is closed (seen 2027-01-01), as another phone never knew them.
+  if (here) {
+    return (
+      <ul>
+        {!app && madeIn !== 'pc' && <li><b>プライベートタブ（シークレットタブ）でつくった</b>：そのタブが残っていれば、そこで開く</li>}
+        <li><b>別の{madeIn === 'pc' ? 'パソコンやブラウザ' : 'スマホ'}でつくった</b>：つくったときの{madeIn === 'pc' ? 'もの' : 'スマホ'}で開く</li>
+        <li><b>「自分用のリンク」を保存した</b>：そのリンクで開く</li>
+      </ul>
+    )
+  }
+  if (madeIn === 'pc') return <p>ポストをつくったパソコンの、同じブラウザで開いてください。</p>
+  return (
+    <ol>
+      <li>下のボタンで、ポストのリンクをコピー</li>
+      {madeIn === 'line' ? <li>LINEで自分だけのトークに送って、タップ</li>
+        : madeIn === 'instagram' ? <li>InstagramのDMで自分に送って、タップ</li>
+        : app ? <li>{name}のメッセージで自分に送って、タップ</li>
+        : <li>{name}を開いて、上の検索らんに貼りつけて開く</li>}
+    </ol>
+  )
+}
+
 /**
  * A visitor after New Year who may be the owner in the wrong app: the first questions after midnight were all "I can't
- * open my cards" (2027-01-01). Says which app to use, by the one they are in. `onAsk`: this browser holds the owner key
- * of someone who said they were a friend, so one tap brings the question back.
+ * open my cards" (2027-01-01). Names the app the post was made in where it is known, else says which app to use by the
+ * one they are in. `onAsk`: this browser holds the owner key of someone who said they were a friend, so one tap brings
+ * the question back.
  */
-function WrongAppNotice({ id, app, onAsk, onMore }: { id: string; app: InApp; onAsk: (() => void) | null; onMore: () => void }) {
+function WrongAppNotice({ id, app, madeIn, flash, onAsk, onMore }: { id: string; app: InApp; madeIn: MadeIn | null; flash: (t: string) => void; onAsk: (() => void) | null; onMore: () => void }) {
   const kind = onAsk ? 'aside' : 'app'
-  useEffect(() => track('wrong_app_shown', { app: app ?? 'browser', kind }), [id])
+  const [now] = useState(() => (typeof navigator === 'undefined' ? null : madeInOf(navigator.userAgent)))
+  useEffect(() => {
+    track('wrong_app_shown', { app: app ?? 'browser', kind, made: madeIn ?? 'unknown', same: madeIn ? String(now === madeIn) : 'unknown' })
+  }, [id])
+  const here = !!madeIn && now === madeIn
   return (
     <div className="notice wrong-app">
       <h2>このポストをつくった方へ</h2>
       {onAsk ? (
         <p>「友だち」をえらんだため、いまは友だちの画面です。つくった本人なら、下のボタンから年賀状を開けられます。</p>
+      ) : madeIn ? (
+        <>
+          {here
+            ? <p>このポストは、いまと同じ<b>{MADE_IN[madeIn]}</b>でつくられました。本人なのに年賀状を読めないときは：</p>
+            : <p>このポストは<b>{MADE_IN[madeIn]}</b>でつくられました。いまは{now ? <><b>{MADE_IN[now]}</b>で開いているので</> : '別のアプリで開いているので'}、年賀状を読めません。</p>}
+          <BackToApp madeIn={madeIn} here={here} />
+        </>
       ) : (
         <>
-          <p>年賀状は、<b>ポストをつくったときのアプリ</b>で開くと読めます。いまは<b>{app ? IN_APP_NAME[app] : 'SafariやChromeなど'}</b>で開いています。</p>
+          <p>年賀状は、<b>ポストをつくったときのアプリ</b>で開くと読めます。いまは<b>{now ? MADE_IN[now] : app ? IN_APP_NAME[app] : 'SafariやChromeなど'}</b>で開いています。</p>
           <ul>
             {app !== 'line' && <li><b>LINEでつくった</b>：LINEのトークに送ったリンクをタップ</li>}
             {app !== 'instagram' && <li><b>Instagramでつくった</b>：Instagramの中でリンクをタップ</li>}
@@ -2659,6 +2708,13 @@ function WrongAppNotice({ id, app, onAsk, onMore }: { id: string; app: InApp; on
       <div className="row">
         {onAsk ? (
           <button type="button" className="btn btn-gold btn-small" onClick={() => { track('wrong_app_ask'); onAsk() }}>つくった本人です</button>
+        ) : madeIn ? !here && madeIn !== 'pc' && (
+          <button
+            type="button" className="btn btn-gold btn-small"
+            onClick={() => { track('owner_help_copied', { from: 'notice', made: madeIn }); copyText(`${SITE_URL}/p/${id}`).then((ok) => flash(ok ? `コピーしました。${MADE_IN[madeIn]}で開いてね。` : 'コピーできませんでした。')) }}
+          >
+            リンクをコピー
+          </button>
         ) : app === 'line' && (
           <a className="btn btn-gold btn-small" href={externalUrl(`${SITE_URL}/p/${id}`)} onClick={() => track('owner_help_out', { from: 'notice' })}>SafariやChromeで開く</a>
         )}
