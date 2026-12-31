@@ -5,7 +5,7 @@
 // A paid song comes with its file and an address where friends can hear it.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { SITE_URL, api, errorText, ownerKey, track } from '../lib/client'
+import { ApiError, SITE_URL, api, errorText, ownerKey, track, transient } from '../lib/client'
 import { OSONG, PAY_ONCE } from '../lib/shared'
 import { visitorId } from './PassPay'
 import { Sheet } from './Share'
@@ -93,6 +93,18 @@ function useOwnSong(postId: string, letter: number, first: OwnSong | null, scope
   const [song, setSong] = useState(first)
   const [said, setSaid] = useState('')
   const [busy, setBusy] = useState(false)
+  const [asked, setAsked] = useState(false)
+  // The words are being written: the request that asks for them answers only when they are done, about 15 seconds later.
+  const writing = busy && !!asked && !song?.paid
+  // The status last counted in the events: the answer to the request and the page's own asking can both bring the news.
+  const told = useRef(first?.status)
+  const tell = (now: OwnSong) => {
+    if (now.status === told.current) return
+    told.current = now.status
+    if (now.status === 'words') track('osong_words_ready', { scope })
+    if (now.status === 'done') track('osong_ready', { scope })
+    if (now.status === 'failed') track('osong_failed', { scope, reason: now.reason ?? '', paid: now.paid ? 1 : 0 })
+  }
   useEffect(() => { if (first) setSong(first) }, [first])
   const pending = !!song && (song.status === 'waiting' || song.status === 'writing' || song.status === 'making' || (song.status === 'done' && song.film?.state === 'making'))
   useEffect(() => {
@@ -105,11 +117,7 @@ function useOwnSong(postId: string, letter: number, first: OwnSong | null, scope
         const r = await api<{ song: OwnSong }>(`/p/${postId}/osong?letter=${letter}&k=${key(postId)}`)
         if (off) return
         const now = r.song
-        if (now.status !== last?.status) {
-          if (now.status === 'words') track('osong_words_ready', { scope })
-          if (now.status === 'done') track('osong_ready', { scope })
-          if (now.status === 'failed') track('osong_failed', { scope, reason: now.reason ?? '', paid: now.paid ? 1 : 0 })
-        }
+        tell(now)
         if (now.film && now.film.state !== last?.film?.state && now.film.state !== 'making') track(now.film.state === 'done' ? 'osong_film_ready' : 'osong_film_failed')
         last = now
         setSong(now)
@@ -121,13 +129,31 @@ function useOwnSong(postId: string, letter: number, first: OwnSong | null, scope
   }, [pending, postId, letter, scope])
   async function call(path: 'make' | 'film', body: Record<string, unknown>, event: string, props: Record<string, string | number> = {}) {
     setBusy(true)
+    setAsked(path === 'make')
     setSaid('')
+    // Counted at the tap: who leaves while the words are written has started them too.
+    track(event, { scope, ...props })
+    if (path === 'make') told.current = 'writing'
     try {
       const r = await api<{ song: OwnSong }>(`/p/${postId}/osong/${path}`, { body: { k: key(postId), letter, ...body } })
-      track(event, { scope, ...props })
+      tell(r.song)
       setSong(r.song)
       return true
     } catch (err) {
+      // The connection dropped while the words were written (a phone put away): the server finishes them, so look there.
+      if (path === 'make' && transient(err)) {
+        for (const sec of [1, 3, 6]) {
+          await new Promise((done) => setTimeout(done, sec * 1000))
+          const now = await api<{ song: OwnSong }>(`/p/${postId}/osong?letter=${letter}&k=${key(postId)}`).then((r) => r.song, () => null)
+          if (!now) continue
+          if (now.status === 'failed' || (body.rewrite && now.rewrites === song?.rewrites)) break
+          tell(now)
+          setSong(now)
+          return true
+        }
+      }
+      if (path === 'make') track('osong_failed', { scope, reason: err instanceof ApiError ? err.code : 'network', paid: song?.paid ? 1 : 0 })
+      told.current = song?.status
       setSaid(errorText(err))
       return false
     } finally {
@@ -136,7 +162,7 @@ function useOwnSong(postId: string, letter: number, first: OwnSong | null, scope
   }
   /** After payment: the song as the server now has it. */
   const refresh = () => api<{ song: OwnSong }>(`/p/${postId}/osong?letter=${letter}&k=${key(postId)}`).then((r) => setSong(r.song), () => {})
-  return { song, call, refresh, busy, said }
+  return { song, call, refresh, busy, writing, said }
 }
 
 const WHY: Record<string, string> = {
@@ -358,7 +384,7 @@ export function MinnaSongCard({ post, state, go, onSong }: {
 }) {
   const first = state.songs.find((s) => s.letter === 0) ?? null
   const hook = useOwnSong(post.id, 0, first, 'all')
-  const { song, call, busy, said } = hook
+  const { song, call, busy, writing, said } = hook
   const [picking, setPicking] = useState(false)
   const [ids, setIds] = useState<number[]>([])
   const [buy, setBuy] = useState<Buy | null>(null)
@@ -406,7 +432,7 @@ export function MinnaSongCard({ post, state, go, onSong }: {
   return (
     <div className="send-card own-card" ref={both2}>
       <h2><span aria-hidden="true">♪</span> みんなからの歌</h2>
-      {!song && (
+      {!song && !writing && (
         <>
           <p className="muted-light">
             年賀状の言葉が、<b>あなたの名前を歌う1曲</b>に。どの歌詞がだれの言葉かも、わかります。
@@ -416,19 +442,19 @@ export function MinnaSongCard({ post, state, go, onSong }: {
           <small className="own-note">歌詞を読むまで無料<br />歌にするのは {yenText(state.all)}{state.film > 0 && <>・動画つき {yenText(both)}</>}（税込）</small>
         </>
       )}
-      {song && !song.paid && (song.status === 'waiting' || song.status === 'writing') && (
+      {(writing || (song && !song.paid && (song.status === 'waiting' || song.status === 'writing'))) && (
         <Waiting
-          title={song.status === 'waiting' ? 'いま混み合っています。順番に書いています' : '歌詞を書いています…'}
-          note={<>30秒ほどかかります。<u>このページを開いたまま</u>お待ちください。</>}
+          title={!writing && song?.status === 'waiting' ? 'いま混み合っています。順番に書いています' : '歌詞を書いています…'}
+          note={<>15〜20秒ほどかかります。<u>このページを開いたまま</u>お待ちください。</>}
         />
       )}
-      {song && !song.paid && song.status === 'failed' && (
+      {song && !writing && !song.paid && song.status === 'failed' && (
         <div className="own-making">
           <b>{WHY[song.reason ?? ''] ?? '歌詞を書けませんでした。'}</b>
           <button type="button" className="btn btn-gold" disabled={busy} onClick={() => call('make', { again: true }, 'osong_retry')}>{busy ? 'はじめています…' : 'もう一度つくる'}</button>
         </div>
       )}
-      {song && !song.paid && song.status === 'words' && (
+      {song && !writing && !song.paid && song.status === 'words' && (
         <>
           <div className="own-draft">
             <p className="song-from">できあがった歌詞</p>
@@ -490,9 +516,11 @@ export function MinnaSongCard({ post, state, go, onSong }: {
             {said && <p className="error" role="alert">{said}</p>}
             <button
               type="button" className="btn btn-red" disabled={busy || ids.length < OSONG.pickMin}
-              onClick={async () => {
-                const ok = rewrite ? await call('make', { rewrite: true, picks: ids }, 'osong_rewrite', { how: 'picks', picked: ids.length }) : await call('make', { picks: ids }, 'osong_started', { picked: ids.length })
-                if (ok) setPicking(false)
+              onClick={() => {
+                // Closed at once: the card behind says the words are being written.
+                setPicking(false)
+                if (rewrite) void call('make', { rewrite: true, picks: ids }, 'osong_rewrite', { how: 'picks', picked: ids.length })
+                else void call('make', { picks: ids }, 'osong_started', { picked: ids.length })
               }}
             >{busy ? 'はじめています…' : ids.length < OSONG.pickMin ? `あと${OSONG.pickMin - ids.length}通えらぶ` : 'この年賀状で歌詞をつくる（無料）'}</button>
             <p className="kinen-fine">えらんだ年賀状の文は、歌詞をつくるためにAIのサービスへ送られます。</p>
