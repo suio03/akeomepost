@@ -1,4 +1,4 @@
 IP_SALT=any-random-string
-# 歌の贈りもの (src/server/song.ts): on sale only when PAY=paypal and both keys are set.
+# The songs (src/server/song.ts, osong.ts): off since 2027-01-01, the live site has neither key. To try them: both keys and OSONG=on.
 KIE_API_KEY=
 ANTHROPIC_API_KEY=

@@ -475,9 +475,10 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       gift: post.gift_writer ? { waiting: !!post.gift_hash, mine: writerHash === post.gift_writer } : null,
       // 年賀状アルバム, for the owner: whether saving and printing is paid for, and its price where it is sold (null: free).
       album: isOwner ? { paid: v.album, sale: albumSale(env) } : undefined,
-      // The owner's songs: on sale here (the prices and the experiment's arm) and the songs made so far, or null.
-      osong: isOwner && (osongSale || v.osongs.length)
-        ? { sale: osongSale, arm: quote.arm, all: quote.all, one: quote.one, film: filmOn(env) ? quote.film : 0, songs: v.osongs.map((r) => ownerOsong(r, new Map(list.map((l) => [l.id, l.from_name])))) }
+      // The owner's songs: on sale here (the prices and the experiment's arm) and the songs made so far, or null. Once
+      // they are off sale only a paid song still shows; words nobody paid for do not.
+      osong: isOwner && (osongSale || v.osongs.some((r) => r.paid))
+        ? { sale: osongSale, arm: quote.arm, all: quote.all, one: quote.one, film: filmOn(env) ? quote.film : 0, songs: v.osongs.filter((r) => osongSale || r.paid).map((r) => ownerOsong(r, new Map(list.map((l) => [l.id, l.from_name])))) }
         : undefined,
       letters: list.map((l) => ({
         id: l.id,

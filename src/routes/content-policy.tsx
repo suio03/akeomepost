@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { PageHero, seo } from '../components/Chrome'
 
-// What may not be written or made here, how it is checked, how to report it and what is done about it. The six kinds
+// What may not be written here, how to report it and what is done about it. The six kinds
 // are named one by one: the payment provider's review (Waffo, generative AI) asks for exactly that.
 const NO: [string, string][] = [
   ['性的な内容・アダルト（NSFW）', '性的な表現、わいせつな内容、裸の画像。'],
@@ -9,26 +9,19 @@ const NO: [string, string][] = [
   ['差別・ヘイトスピーチ', '人種、国籍、性別、宗教、障がい、性的指向などを理由に、人をおとしめる内容。嫌がらせやいじめ。'],
   ['児童の性的搾取（CSAM）・子どもを危険にさらす内容', '子どもを性的にえがく内容、子どもへの加害につながる内容。見つけたときは削除し、必要な機関に通報します。'],
   ['ディープフェイク・なりすまし', '実在の人になりすます内容、実在の人が言っていないこと・していないことを本当のように見せる内容。このサイトには、顔を入れかえる機能、実在の人の声や姿をつくる機能はありません。'],
-  ['著作権・商標の侵害', '他人の歌詞、イラスト、写真、キャラクター、ブランド名などを、許可なく使う内容。実在の歌手や曲に似せた歌はつくれません。'],
+  ['著作権・商標の侵害', '他人の歌詞、イラスト、写真、キャラクター、ブランド名などを、許可なく使う内容。'],
 ]
 
 export const Route = createFileRoute('/content-policy')({
-  head: () => seo({ title: 'コンテンツポリシー｜あけおめポスト', description: 'あけおめポストで書けない・つくれない内容、AIがつくる歌の確認のしかた、報告の方法と対応。', path: '/content-policy' }),
+  head: () => seo({ title: 'コンテンツポリシー｜あけおめポスト', description: 'あけおめポストで書けない内容、報告の方法と対応。', path: '/content-policy' }),
   component: () => (
     <>
-      <PageHero title="コンテンツポリシー" sub="最終更新：2026年12月31日" sticker="ema" />
+      <PageHero title="コンテンツポリシー" sub="最終更新：2027年1月1日" sticker="ema" />
       <div className="narrow prose">
-        <p>あけおめポストは、友だちや家族に年賀状を書いて集めるサービスです。届いた年賀状の言葉から、AIが歌をつくる有料の商品（<Link to="/pricing">料金</Link>）があります。このページは、年賀状・画像・AIがつくる歌のすべてにあてはまります。</p>
+        <p>あけおめポストは、友だちや家族に年賀状を書いて集めるサービスです。このページは、年賀状と画像のすべてにあてはまります。</p>
 
-        <h2>AIがつくるもの</h2>
-        <ul>
-          <li>「みんなからの歌」「この手紙を歌に」の歌詞と音楽は、<b>AIがつくったもの</b>です。歌詞は Anthropic の Claude、音楽と歌声は kie.ai の音楽生成AIがつくります。歌のページには、AIがつくった歌であることを表示します。</li>
-          <li>AIに渡すのは、ポストの持ち主が開けた年賀状の文と、差出人・持ち主の名前だけです。自由に指示を書いてAIに何かをつくらせる機能はありません。</li>
-          <li>歌の動画は、AIがつくる映像ではありません。年賀状の絵柄と歌詞を並べてつくります。</li>
-        </ul>
-
-        <h2>書けない・つくれない内容</h2>
-        <p>年賀状にも、画像にも、歌にも、次の内容は使えません。</p>
+        <h2>書けない内容</h2>
+        <p>年賀状にも、画像にも、次の内容は使えません。</p>
         <dl className="tokusho">
           {NO.map(([k, v]) => (
             <div key={k}>
@@ -40,31 +33,24 @@ export const Route = createFileRoute('/content-policy')({
         <p>このほか、違法な内容、宣伝、URL、連絡先も書けません（<Link to="/terms">利用規約</Link>）。年賀状に添える画像は、自分で描いた・撮ったものにかぎります。ほかの人が写っている写真は、その人の許可があるものだけにしてください。</p>
 
         <h2>確認のしかた</h2>
-        <ul>
-          <li><b>歌をつくる前：</b>歌のもとになる年賀状の言葉を、自動の安全確認にかけます。通らなかった言葉からは、歌をつくりません。</li>
-          <li><b>歌詞ができたあと：</b>できあがった歌詞を、表示する前・歌にする前に、もう一度自動で確認します。</li>
-          <li><b>AI自身の確認：</b>歌詞をつくるAIと音楽をつくるAIは、それぞれの安全の仕組みを有効にしたまま使っています。年賀状の中の、歌にふさわしくない部分は歌詞に入れません。</li>
-          <li><b>人による確認：</b>報告された年賀状・画像・歌は、運営が内容を見て判断します。</li>
-          <li>つくった歌ごとに、確認の記録を保存しています。</li>
-        </ul>
+        <p>報告された年賀状と画像は、運営が内容を見て判断します。</p>
 
         <h2>報告のしかた</h2>
         <ul>
           <li>ポストの持ち主は、年賀状を開いた画面の「報告する」から、その年賀状を報告できます。</li>
-          <li>歌や動画、そのほかの内容は、<a href="mailto:contact@akeomepost.com">contact@akeomepost.com</a> へ、ページのURLと理由を書いて送ってください。歌を聴いた友だちからの報告も受けつけます。</li>
+          <li>そのほかの内容は、<a href="mailto:contact@akeomepost.com">contact@akeomepost.com</a> へ、ページのURLと理由を書いて送ってください。</li>
           <li>報告は運営が確認し、ふつう3日以内に対応します。</li>
         </ul>
 
         <h2>違反があったとき</h2>
         <ul>
-          <li>年賀状・画像・歌・動画を、予告なく非表示にするか削除します。</li>
+          <li>年賀状・画像を、予告なく非表示にするか削除します。</li>
           <li>くり返す場合や重い違反では、ポストを削除し、そのネットワークからの画像の送信を止めます。</li>
-          <li>違反した内容からつくった歌や動画は、公開を止めます。この場合、代金は返金しません。</li>
           <li>法律に反する内容は、必要に応じて関係機関に通報します。</li>
         </ul>
 
         <h2>まちがいだと思うとき</h2>
-        <p>年賀状や歌が止められた、歌をつくれなかった、という判断がまちがいだと思うときは、<a href="mailto:contact@akeomepost.com">contact@akeomepost.com</a> へご連絡ください。人がもう一度確認します。お支払いのあとに歌をつくれなかった場合は、全額を返金します。</p>
+        <p>年賀状や画像が止められた判断がまちがいだと思うときは、<a href="mailto:contact@akeomepost.com">contact@akeomepost.com</a> へご連絡ください。人がもう一度確認します。</p>
       </div>
     </>
   ),

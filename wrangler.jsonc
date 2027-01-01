@@ -22,10 +22,11 @@
     // The owner's songs are paid for through Waffo Pancake (src/server/waffo.ts; WAFFO_API is a Worker secret).
     // YEN_PER_USD: the rate our yen prices are asked at in dollars. It is Waffo's own rate for buyers (its pay page
     // said 1 USD = 169.679 JPY on 2026-12-31, the market's being 162.46), so that the buyer is shown our yen price
-    // there; when Waffo's rate moves, the yen on its page drift from ours. OSONG "on" sells the songs.
+    // there; when Waffo's rate moves, the yen on its page drift from ours. OSONG "on" sells the songs; off since
+    // 2027-01-01 (none was sold), when the secrets ANTHROPIC_API_KEY and KIE_API_KEY were removed too: both are needed.
     "WAFFO_MODE": "live",
     "YEN_PER_USD": "169.7",
-    "OSONG": "on",
+    "OSONG": "off",
     "PAY": "paypal",
     "PAYPAL_ENV": "live",
     "PAYPAL_CLIENT_ID": "BAAezq2xl-5jz5CR2YRS-Mz9XhQbACfUHC_dtDVQkNrYSqZigiZEot-Oj0q592WLha0EtL0ZMdTeD-sGAo"
