@@ -853,7 +853,7 @@ function PostPage() {
           hint={
             post.isOwner
               ? unlocked
-                ? unopened.length ? 'タップして開封' : 'ぜんぶ開けました'
+                ? unopened.length ? 'タップして開封' : count ? 'ぜんぶ開けました' : 'まだ届いていません'
                 : post.letters.some((l) => l.early && !l.opened) ? 'タップして開封' : '元旦まで封をしています'
               : canWrite
                 ? '空いているところに投函'

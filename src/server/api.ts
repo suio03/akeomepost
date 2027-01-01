@@ -501,6 +501,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     if (!text) return fail('body_required')
     if (!isSticker(body.sticker)) return fail('bad_sticker')
     if (hasContactOrLink(from) || hasContactOrLink(text)) return fail('no_links')
+    // A network blocked after a report writes no letters and rewrites none.
+    if (await env.DB.prepare('SELECT 1 FROM blocked WHERE ip_hash = ?').bind(ipHash).first()) return fail('letter_blocked', 403)
     // A page loaded before the picture side existed sends neither: the letter then gets the defaults (faceOf).
     const greet = isGreet(body.greet) ? body.greet : null
     const tone = isTone(body.tone) ? body.tone : null

@@ -289,6 +289,7 @@ export const ERRORS: Record<string, string> = {
   image_too_big: '画像が大きすぎます。別の画像を選んでください。',
   image_type: 'この画像は使えません。JPEG・PNG・WebP・HEIC の画像を選んでください。',
   image_limit: '画像の送信が多すぎます。しばらくしてからお試しください。',
+  letter_blocked: 'このネットワークからは年賀状を出せません。',
   image_blocked: 'このネットワークからは画像を送れません。',
   image_read: 'この画像は読み込めませんでした。別の画像を選んでください。',
   theme_locked: 'この着せかえは、年賀状がもう少し届くと使えます。',
