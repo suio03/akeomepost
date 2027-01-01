@@ -379,8 +379,11 @@ export const LIMITS = {
   imagesPerIpPerDay: 30,
   /** 質問・アイデア on the home page. */
   qaName: 20,
-  qaBody: 600,
+  qaBody: 200,
   qaPerIpPerDay: 10,
+  /** Reports one network can send a day, and how many networks it takes to hide an entry until it is reviewed. */
+  qaReportsPerIpPerDay: 10,
+  qaReportsToHide: 2,
   /** Questions shown, newest first, each with all its replies. */
   qaThreads: 60,
 }
@@ -439,6 +442,16 @@ export function hasContactOrLink(s: string) {
     /(\+?\d[\s-]?){9,}/.test(t)
   )
 }
+
+/** Filler such as ああああ…: one character 15 times in a row, or a long text made of five characters or fewer. */
+export function isFiller(s: string) {
+  const t = [...s.normalize('NFKC').replace(/\s/g, '')]
+  return /(.)\1{14,}/u.test(t.join('')) || (t.length >= 30 && new Set(t).size <= 5)
+}
+
+/** A name that could pass for the site's own in 質問・アイデア. */
+export const isStaffName = (s: string) =>
+  /運営|公式|管理人|管理者|あけおめポスト|akeomepost|official|admin/.test(s.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}\p{Cf}]/gu, ''))
 
 /** One line: control characters and runs of spaces collapse. */
 export const clean = (s: unknown, max: number) =>

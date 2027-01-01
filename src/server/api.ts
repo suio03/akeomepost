@@ -1,7 +1,7 @@
 import { isMadeIn, madeInOf } from '../lib/madeIn'
 import { waitUntil } from 'cloudflare:workers'
 import { earlyQuote,
-  IDLE_DAYS, LIMITS, OMAMORI, OSONG, PASS, SONG, SPECIAL, osongQuote, clean, GACHA, cardLines, cleanBody, hasContactOrLink, isKanji, isDesign, isGreet, isReportReason, isSticker, isTheme, isTone, isUnlocked, omamoriKind, omamoriCode, omamoriGradeById, songStyle, themeNeeds, seasonEnd, seasonFor, unlockAt,
+  IDLE_DAYS, LIMITS, OMAMORI, OSONG, PASS, SONG, SPECIAL, osongQuote, clean, GACHA, cardLines, cleanBody, hasContactOrLink, isFiller, isStaffName, isKanji, isDesign, isGreet, isReportReason, isSticker, isTheme, isTone, isUnlocked, omamoriKind, omamoriCode, omamoriGradeById, songStyle, themeNeeds, seasonEnd, seasonFor, unlockAt,
 } from '../lib/shared'
 import { sniff, stripMetadata } from './image'
 import { createPassOrder, finishPassOrder, paySetup, type PayEnv } from './paypal'
@@ -283,6 +283,9 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     const text = cleanBody(body.body, LIMITS.qaBody)
     if (!text) return fail('body_required')
     if (hasContactOrLink(text) || (name && hasContactOrLink(name))) return fail('no_links')
+    if (name && isStaffName(name)) return fail('staff_name')
+    if (isFiller(text)) return fail('filler')
+    if (await env.DB.prepare('SELECT 1 FROM blocked WHERE ip_hash = ?').bind(ipHash).first()) return fail('qa_blocked', 403)
     let parent: number | null = null
     if (body.parent != null) {
       const row = await env.DB.prepare('SELECT id, parent_id FROM questions WHERE id = ? AND hidden = 0').bind(Number(body.parent)).first<{ id: number; parent_id: number | null }>()
@@ -296,6 +299,24 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     const row = await env.DB.prepare('INSERT INTO questions (parent_id, name, body, ip_hash, created_at) VALUES (?,?,?,?,?) RETURNING id')
       .bind(parent, name, text, ipHash, at).first<{ id: number }>()
     return json({ item: qaItem({ id: row!.id, parent_id: parent, name, body: text, owner: 0, created_at: at }) })
+  }
+
+  // POST /api/qa/:id/report — a visitor reports an entry. Enough networks hide it until we review it; the site's own
+  // answers can't be reported, and an entry reviewed as fine (kept) stays.
+  const reported = /^\/qa\/(\d{1,12})\/report$/.exec(path)
+  if (reported && req.method === 'POST') {
+    const id = Number(reported[1])
+    const row = await env.DB.prepare('SELECT id FROM questions WHERE id = ? AND hidden = 0 AND owner = 0').bind(id).first()
+    if (!row) return fail('not_found', 404)
+    const sent = await env.DB.prepare('SELECT COUNT(*) n FROM qa_reports WHERE ip_hash = ? AND created_at > ?').bind(ipHash, dayAgo()).first<{ n: number }>()
+    if ((sent?.n ?? 0) >= LIMITS.qaReportsPerIpPerDay) return fail('report_limit', 429)
+    await env.DB.batch([
+      env.DB.prepare('INSERT OR IGNORE INTO qa_reports (question_id, ip_hash, created_at) VALUES (?,?,?)').bind(id, ipHash, Date.now()),
+      env.DB.prepare(
+        'UPDATE questions SET hidden = 2 WHERE id = ?1 AND hidden = 0 AND owner = 0 AND kept = 0 AND (SELECT COUNT(*) FROM qa_reports WHERE question_id = ?1) >= ?2',
+      ).bind(id, LIMITS.qaReportsToHide),
+    ])
+    return json({ ok: true })
   }
 
   // POST /api/p — open a new post.

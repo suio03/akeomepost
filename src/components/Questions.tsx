@@ -8,6 +8,10 @@ type Item = { id: number; parent: number | null; name: string | null; body: stri
 const ERRORS: Record<string, string> = {
   body_required: '内容を入力してください。',
   no_links: 'リンクや連絡先（メール・電話番号）は書けません。',
+  staff_name: '運営とまちがえやすい名前は使えません。別の名前にしてください。',
+  filler: '同じ文字のくり返しが多すぎます。内容を書いてください。',
+  qa_blocked: 'このネットワークからは投稿できません。',
+  report_limit: '今日はこれ以上報告できません。',
   limit: '今日はこれ以上投稿できません。また明日どうぞ。',
   not_found: '返信先が見つかりませんでした。ページを再読み込みしてください。',
 }
@@ -121,8 +125,48 @@ function Entry({ it, now, onReply }: { it: Item; now: number; onReply: () => voi
         <time dateTime={new Date(it.at).toISOString()}>{ago(it.at, now)}</time>
       </p>
       <p className="qa-body">{it.body}</p>
-      <button type="button" className="btn-link qa-reply" onClick={onReply}>返信</button>
+      <div className="qa-acts">
+        <button type="button" className="btn-link qa-reply" onClick={onReply}>返信</button>
+        {!it.owner && <Report id={it.id} />}
+      </div>
     </article>
+  )
+}
+
+/** Reporting an entry takes a second tap, so a slip of the finger doesn't send one. */
+function Report({ id }: { id: number }) {
+  const [step, setStep] = useState<'idle' | 'ask' | 'busy' | 'done'>('idle')
+  const [error, setError] = useState('')
+  async function send() {
+    setStep('busy')
+    setError('')
+    try {
+      await api(`/qa/${id}/report`, { body: {} })
+      track('qa_reported')
+      setStep('done')
+    } catch (err) {
+      const code = err instanceof ApiError ? err.code : ''
+      // Already hidden by others' reports: nothing left to do.
+      if (code === 'not_found') return setStep('done')
+      setError(ERRORS[code] ?? '報告できませんでした。時間をおいてもう一度お試しください。')
+      setStep('idle')
+    }
+  }
+  if (step === 'done') return <span className="qa-said" role="status">報告しました。運営が確認します。</span>
+  if (step === 'idle') {
+    return (
+      <>
+        <button type="button" className="btn-link qa-report" onClick={() => setStep('ask')}>報告</button>
+        {error && <span className="error" role="alert">{error}</span>}
+      </>
+    )
+  }
+  return (
+    <span className="qa-ask">
+      悪口や迷惑な投稿ですか？
+      <button type="button" className="btn-link" disabled={step === 'busy'} onClick={send}>報告する</button>
+      <button type="button" className="btn-link" disabled={step === 'busy'} onClick={() => setStep('idle')}>やめる</button>
+    </span>
   )
 }
 
